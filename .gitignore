@@ -1,0 +1,20 @@
+# Environment & secrets
+.env
+mcp_config.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Logs & temp
+*.log
+.DS_Store
+Thumbs.db

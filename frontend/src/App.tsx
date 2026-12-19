@@ -1,0 +1,392 @@
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from './api';
+import { AgentAvatar, type EmotionOverride, type GazeTarget } from './components/AgentAvatar';
+import { CharacterCustomizer } from './components/CharacterCustomizer';
+import { CommandBar } from './components/CommandBar';
+import { ConversationView } from './components/ConversationView';
+import { LiveCallOverlay } from './components/LiveCallOverlay';
+import { SettingsView } from './components/SettingsView';
+import { type AppSection, TabBar } from './components/TabBar';
+import { TopBar } from './components/TopBar';
+import { useAgentSocket } from './hooks/useAgentSocket';
+import { useCharacterConfig } from './hooks/useCharacterConfig';
+import { useGeminiLiveCall } from './hooks/useGeminiLiveCall';
+import { useLocalCallCards } from './hooks/useLocalCallCards';
+import { useLocalMemory } from './hooks/useLocalMemory';
+import { useTheme } from './hooks/useTheme';
+import type { SystemStatus } from './types';
+
+function getTimeGreeting(name: string): { title: string; subtitle: string } {
+  const hour = new Date().getHours();
+  if (hour >= 6 && hour < 13) {
+    return { title: `Buenos días, soy ${name}`, subtitle: 'Listo para empezar el día' };
+  }
+  if (hour >= 13 && hour < 21) {
+    return { title: `Buenas tardes, soy ${name}`, subtitle: 'Toca el muñeco para personalizarlo' };
+  }
+  return { title: `Buenas noches, soy ${name}`, subtitle: 'En qué te ayudo antes de cerrar' };
+}
+
+function detectEmotionFromText(text: string): EmotionOverride | null {
+  const t = text.toLowerCase();
+  if (/(gracias|genial|perfecto|te quiero|eres el mejor|increíble|me encanta)/.test(t)) {
+    return { eyes: 'happy', mouth: 'smile', blush: true };
+  }
+  if (/^(hola|buenas|hey|buenos días|buenas tardes|buenas noches)\b/.test(t)) {
+    return { eyes: 'wink', mouth: 'smile' };
+  }
+  if (t.length > 85) {
+    return { eyes: 'dots' };
+  }
+  return null;
+}
+
+export default function App() {
+  useTheme();
+  const { config: character, updateConfig: updateCharacter, resetConfig: resetCharacter } = useCharacterConfig();
+  const { memories, addMemories, clearMemories } = useLocalMemory();
+  const { cards: localCallCards, appendCard } = useLocalCallCards();
+  const socket = useAgentSocket();
+
+  const [section, setSection] = useState<AppSection>('chat');
+  const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
+  const [taskInput, setTaskInput] = useState('');
+  const [commandError, setCommandError] = useState<string | null>(null);
+  const [gazeTarget, setGazeTarget] = useState<GazeTarget | null>(null);
+  const [emotion, setEmotion] = useState<EmotionOverride | null>(null);
+  const emotionTimerRef = useRef<number | null>(null);
+  const prevStatusRef = useRef(socket.status);
+
+  const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [callOpen, setCallOpen] = useState(false);
+  const [reloadingMcp, setReloadingMcp] = useState(false);
+
+  const displayName = character.name.trim() || 'Scout';
+  const greeting = useMemo(() => getTimeGreeting(displayName), [displayName]);
+  const hasConfigWarning = systemStatus ? !systemStatus.nvidia.configured : false;
+
+  const flashEmotion = useCallback((override: EmotionOverride, durationMs = 3200) => {
+    setEmotion(override);
+    if (emotionTimerRef.current) window.clearTimeout(emotionTimerRef.current);
+    emotionTimerRef.current = window.setTimeout(() => setEmotion(null), durationMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (emotionTimerRef.current) window.clearTimeout(emotionTimerRef.current);
+    };
+  }, []);
+
+  // Automatic happy reaction when an agent task completes
+  useEffect(() => {
+    if (prevStatusRef.current === 'running' && socket.status === 'completed') {
+      flashEmotion({ eyes: 'happy', mouth: 'smile', blush: true }, 3000);
+    }
+    prevStatusRef.current = socket.status;
+  }, [socket.status, flashEmotion]);
+
+  // Voice-triggered web search tables land right inside the device-local chat
+  const handleWebResult = useCallback(
+    (task: string, resultMarkdown: string) => {
+      appendCard('user', 'Búsqueda por voz', task);
+      appendCard('final', 'Resultado de búsqueda', resultMarkdown);
+      flashEmotion({ eyes: 'happy', blush: true }, 2800);
+    },
+    [appendCard, flashEmotion]
+  );
+
+  const liveCall = useGeminiLiveCall({
+    assistantName: displayName,
+    voice: character.voice,
+    memories,
+    onWebResult: handleWebResult,
+  });
+
+  // Merge live WebSocket events with device-local voice call summaries/tables
+  const combinedEvents = useMemo(() => {
+    return [...socket.events, ...localCallCards].sort((a, b) =>
+      a.timestamp.localeCompare(b.timestamp)
+    );
+  }, [socket.events, localCallCards]);
+
+  const hasConversation = useMemo(
+    () => combinedEvents.some((evt) => evt.kind === 'user'),
+    [combinedEvents]
+  );
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const data = await api.getStatus();
+      setSystemStatus(data);
+    } catch {
+      // ignore transient startup errors
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshStatus();
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    if (socket.connected || section === 'settings') {
+      refreshStatus();
+    }
+  }, [socket.connected, section, refreshStatus]);
+
+  const handleRun = useCallback(async () => {
+    const trimmed = taskInput.trim();
+    if (!trimmed) return;
+    setCommandError(null);
+    setGazeTarget(null);
+
+    const detected = detectEmotionFromText(trimmed);
+    if (detected) flashEmotion(detected, 3200);
+
+    try {
+      await api.runTask({
+        task: trimmed,
+        active_skills: [],
+        referenced_notes: [],
+        memory_context: memories,
+      });
+      setTaskInput('');
+
+      // Silently extract durable facts to store ONLY on this device (localStorage)
+      api
+        .extractMemory({ user_message: trimmed, existing_memories: memories })
+        .then((res) => {
+          if (res.facts?.length) addMemories(res.facts);
+        })
+        .catch(() => {});
+    } catch (err) {
+      setCommandError(err instanceof Error ? err.message : 'No se pudo iniciar la tarea.');
+    }
+  }, [taskInput, memories, addMemories, flashEmotion]);
+
+  const handleStop = useCallback(async () => {
+    setCommandError(null);
+    try {
+      await api.stopTask();
+    } catch (err) {
+      setCommandError(err instanceof Error ? err.message : 'No se pudo detener la tarea.');
+    }
+  }, []);
+
+  const handleReloadMcp = useCallback(async () => {
+    setReloadingMcp(true);
+    try {
+      await api.reloadMcp();
+      await refreshStatus();
+    } catch (err) {
+      setCommandError(err instanceof Error ? err.message : 'No se pudo recargar MCP.');
+    } finally {
+      setReloadingMcp(false);
+    }
+  }, [refreshStatus]);
+
+  const handleStartCall = useCallback(() => {
+    setCallOpen(true);
+    liveCall.startCall();
+  }, [liveCall]);
+
+  const handleEndCall = useCallback(() => {
+    const transcript = liveCall.endCall();
+    setCallOpen(false);
+
+    if (transcript.length >= 2) {
+      // Save automatic summary card + extract durable facts strictly to this device
+      api
+        .summarizeCall({ transcript, assistant_name: displayName })
+        .then((res) => {
+          if (res.summary) {
+            appendCard('user', 'Llamada finalizada', `Llamada con ${displayName}`);
+            appendCard('final', 'Resumen de llamada', res.summary);
+          }
+        })
+        .catch(() => {});
+
+      const userSpeech = transcript
+        .filter((line) => line.role === 'user')
+        .map((line) => line.text)
+        .join(' ')
+        .trim();
+      if (userSpeech) {
+        api
+          .extractMemory({ user_message: userSpeech, existing_memories: memories })
+          .then((res) => {
+            if (res.facts?.length) addMemories(res.facts);
+          })
+          .catch(() => {});
+      }
+    }
+  }, [liveCall, displayName, appendCard, memories, addMemories]);
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="relative h-screen w-screen overflow-hidden flex flex-col bg-apple-canvas text-apple-label">
+        {/* Ambient Field (hidden automatically in pure black dark mode) */}
+        <div className="ambient-field" aria-hidden="true">
+          <div className="ambient-orb ambient-orb-1" />
+          <div className="ambient-orb ambient-orb-2" />
+          <div className="ambient-orb ambient-orb-3" />
+        </div>
+
+        {/* Floating centered mini + name over fade + top-right Call button on Chat */}
+        <TopBar
+          character={character}
+          connected={socket.connected}
+          showCallButton={section === 'chat'}
+          gazeTarget={section === 'chat' ? gazeTarget : null}
+          emotionOverride={emotion}
+          onOpenCustomizer={() => setCustomizerOpen(true)}
+          onStartCall={handleStartCall}
+        />
+
+        <main className="relative z-10 flex-1 min-h-0 flex flex-col">
+          <AnimatePresence mode="wait">
+            {section === 'settings' ? (
+              <motion.div
+                key="settings-view"
+                initial={{ opacity: 0, y: 12, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -8, scale: 0.99 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                className="flex-1 min-h-0 flex flex-col"
+              >
+                <SettingsView
+                  character={character}
+                  status={systemStatus}
+                  memoryCount={memories.length}
+                  reloadingMcp={reloadingMcp}
+                  onReloadMcp={handleReloadMcp}
+                  onClearMemory={clearMemories}
+                  onOpenCustomizer={() => setCustomizerOpen(true)}
+                />
+              </motion.div>
+            ) : !hasConversation ? (
+              <motion.div
+                key="hero"
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95, y: -16 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+                className="flex-1 min-h-0 flex flex-col items-center justify-center px-6 pt-16 pb-6 select-none"
+              >
+                <AgentAvatar
+                  config={character}
+                  size="hero"
+                  mood="idle"
+                  emotionOverride={emotion}
+                  interactive
+                  trackCursor
+                  gazeTarget={gazeTarget}
+                  onClick={() => setCustomizerOpen(true)}
+                  title="Haz clic para personalizar"
+                />
+
+                <motion.h1
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.08, type: 'spring', stiffness: 320, damping: 28 }}
+                  className="mt-5 text-[28px] sm:text-[32px] font-semibold tracking-[-0.03em] text-apple-label text-center"
+                >
+                  {greeting.title}
+                </motion.h1>
+
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.14 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => setCustomizerOpen(true)}
+                  className="apple-focus mt-3 px-3.5 py-1.5 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-secondary hover:text-apple-label transition-colors"
+                >
+                  {greeting.subtitle}
+                </motion.button>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="conversation"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 340, damping: 32 }}
+                className="flex-1 min-h-0 flex flex-col"
+              >
+                <ConversationView
+                  events={combinedEvents}
+                  status={socket.status}
+                  character={character}
+                  onCustomizeCharacter={() => setCustomizerOpen(true)}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+
+        {/* Bottom Composer (only visible on Chat section) */}
+        <AnimatePresence initial={false}>
+          {section === 'chat' && (
+            <motion.div
+              key="composer"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+            >
+              <CommandBar
+                value={taskInput}
+                onChange={setTaskInput}
+                status={socket.status}
+                placeholder={`Escribe a ${displayName}…`}
+                onRun={handleRun}
+                onStop={handleStop}
+                onGazeChange={setGazeTarget}
+                error={commandError}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Floating 2-Section Tab Bar: Chat | Settings */}
+        <TabBar
+          active={section}
+          hasWarning={hasConfigWarning}
+          onChange={setSection}
+        />
+
+        <CharacterCustomizer
+          open={customizerOpen}
+          config={character}
+          onChange={updateCharacter}
+          onReset={resetCharacter}
+          onClose={() => setCustomizerOpen(false)}
+        />
+
+        {/* Full-screen Gemini 4 Live Voice Call */}
+        <LiveCallOverlay
+          open={callOpen}
+          character={character}
+          callState={liveCall.callState}
+          muted={liveCall.muted}
+          speakerOn={liveCall.speakerOn}
+          videoMode={liveCall.videoMode}
+          videoStream={liveCall.videoStream}
+          searchingTask={liveCall.searchingTask}
+          error={liveCall.error}
+          caption={liveCall.caption}
+          audioLevel={liveCall.audioLevel}
+          voiceSource={liveCall.voiceSource}
+          durationSeconds={liveCall.durationSeconds}
+          onToggleSpeaker={liveCall.toggleSpeaker}
+          onToggleMute={liveCall.toggleMute}
+          onToggleCamera={liveCall.toggleCamera}
+          onToggleScreen={liveCall.toggleScreen}
+          onEndCall={handleEndCall}
+        />
+      </div>
+    </MotionConfig>
+  );
+}

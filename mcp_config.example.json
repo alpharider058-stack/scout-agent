@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "filesystem-demo": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/vault"],
+      "env": {},
+      "disabled": true
+    },
+    "remote-sse-example": {
+      "transport": "sse",
+      "url": "http://localhost:9000/sse",
+      "headers": {
+        "Authorization": "Bearer REPLACE_WITH_TOKEN"
+      },
+      "disabled": true
+    }
+  }
+}
