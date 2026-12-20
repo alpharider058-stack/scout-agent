@@ -81,6 +81,7 @@ async def generate_flux_image(
     }
     payload = {
         "prompt": prompt,
+        "mode": "t2i",
         "width": width,
         "height": height,
     }
@@ -97,6 +98,13 @@ async def generate_flux_image(
     artifacts = data.get("artifacts") or []
     if not artifacts or not artifacts[0].get("base64"):
         raise RuntimeError("La API de imagen no devolvió ningún resultado.")
+
+    finish_reason = str(artifacts[0].get("finishReason") or "").upper()
+    if finish_reason == "CONTENT_FILTERED":
+        raise RuntimeError(
+            "El filtro de NVIDIA bloqueó la imagen (CONTENT_FILTERED). "
+            "Prueba a describirla de otra forma o usar otro proveedor de imagen."
+        )
 
     b64 = str(artifacts[0]["base64"])
     mime = "image/png" if b64.startswith("iVBOR") else "image/jpeg"

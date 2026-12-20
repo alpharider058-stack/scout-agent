@@ -257,40 +257,45 @@ export function ConversationView({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setPreviewImage(null)}
-            className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4"
+            style={{
+              paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
+              paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
+            }}
+            className="fixed inset-0 z-[100] bg-black/95 flex flex-col items-center justify-between px-4"
           >
             <div
-              style={{ top: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
-              className="absolute right-4 flex items-center gap-2 z-10"
+              className="relative z-20 w-full flex items-center justify-end gap-2.5 shrink-0"
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 type="button"
                 onClick={() => handleDownload(previewImage)}
                 aria-label="Descargar imagen"
-                className="w-10 h-10 rounded-full bg-[#1C1C1E] border border-white/10 text-white flex items-center justify-center"
+                className="w-11 h-11 rounded-full bg-[#2C2C2E]/90 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-[18px] h-[18px]" />
               </button>
               <button
                 type="button"
                 onClick={() => setPreviewImage(null)}
                 aria-label="Cerrar"
-                className="w-10 h-10 rounded-full bg-[#1C1C1E] border border-white/10 text-white flex items-center justify-center"
+                className="w-11 h-11 rounded-full bg-[#2C2C2E]/90 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform"
               >
-                <X className="w-4 h-4" />
+                <X className="w-[18px] h-[18px]" />
               </button>
             </div>
-            <motion.img
-              initial={{ scale: 0.92, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.94, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-              src={previewImage}
-              alt="Vista ampliada"
-              onClick={(e) => e.stopPropagation()}
-              className="max-w-full max-h-[85vh] rounded-[20px] object-contain"
-            />
+            <div className="relative z-0 flex-1 min-h-0 w-full flex items-center justify-center py-4">
+              <motion.img
+                initial={{ scale: 0.92, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.94, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                src={previewImage}
+                alt="Vista ampliada"
+                onClick={(e) => e.stopPropagation()}
+                className="max-w-full max-h-full rounded-[20px] object-contain"
+              />
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
