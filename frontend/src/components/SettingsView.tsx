@@ -3,6 +3,7 @@ import { Palette, Plug, RefreshCw, Smartphone, Trash2 } from 'lucide-react';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { SystemStatus } from '../types';
 import { AgentAvatar } from './AgentAvatar';
+import { JellyButton } from './JellyButton';
 
 interface SettingsViewProps {
   character: CharacterConfig;
@@ -100,14 +101,16 @@ export function SettingsView({
               </div>
             </div>
             {memoryCount > 0 && (
-              <button
-                type="button"
+              <JellyButton
                 onClick={onClearMemory}
+                intensity="normal"
+                maxPull={10}
+                pressScale={1.08}
                 className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-[#FF453A] flex items-center gap-1.5"
               >
                 <Trash2 className="w-3 h-3" />
                 <span>Borrar</span>
-              </button>
+              </JellyButton>
             )}
           </div>
         </section>
@@ -128,15 +131,17 @@ export function SettingsView({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
+            <JellyButton
               onClick={onReloadMcp}
               disabled={reloadingMcp}
+              intensity="normal"
+              maxPull={10}
+              pressScale={1.08}
               className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-label flex items-center gap-1.5 disabled:opacity-50"
             >
               <RefreshCw className={`w-3 h-3 ${reloadingMcp ? 'animate-spin' : ''}`} />
               <span>Recargar</span>
-            </button>
+            </JellyButton>
           </div>
 
           {status?.mcp.servers && status.mcp.servers.length > 0 && (

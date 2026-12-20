@@ -3,6 +3,7 @@ import { ArrowUp, Square } from 'lucide-react';
 import { useCallback, useEffect, useRef } from 'react';
 import type { AgentStatus } from '../types';
 import type { GazeTarget } from './AgentAvatar';
+import { JellyButton } from './JellyButton';
 
 interface CommandBarProps {
   value: string;
@@ -190,21 +191,20 @@ export function CommandBar({
           />
 
           {isRunning ? (
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.92 }}
+            <JellyButton
               onClick={onStop}
               disabled={status === 'stopping'}
-              aria-label="Detener"
-              className="apple-focus shrink-0 w-10 h-10 rounded-full bg-[#D70015] dark:bg-[#FF453A] text-white flex items-center justify-center shadow-apple-sm hover:opacity-90 disabled:opacity-60 transition-opacity"
+              ariaLabel="Detener"
+              intensity="bouncy"
+              maxPull={12}
+              pressScale={1.12}
+              className="apple-focus shrink-0 w-10 h-10 rounded-full bg-[#D70015] dark:bg-[#FF453A] text-white flex items-center justify-center shadow-apple-sm disabled:opacity-60"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
-            </motion.button>
+            </JellyButton>
           ) : (
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.92 }}
-              onMouseDown={(e) => e.preventDefault()}
+            <JellyButton
+              preventMouseDownFocus
               onClick={() => {
                 onGazeChange?.(null);
                 onRun();
@@ -213,11 +213,14 @@ export function CommandBar({
                 }
               }}
               disabled={!value.trim()}
-              aria-label="Enviar"
-              className="apple-focus shrink-0 w-10 h-10 rounded-full bg-apple-accent text-white flex items-center justify-center shadow-apple-sm hover:opacity-95 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+              ariaLabel="Enviar"
+              intensity="bouncy"
+              maxPull={12}
+              pressScale={1.12}
+              className="apple-focus shrink-0 w-10 h-10 rounded-full bg-apple-accent text-white flex items-center justify-center shadow-apple-sm disabled:opacity-30 disabled:cursor-not-allowed"
             >
               <ArrowUp className="w-5 h-5 stroke-[2.3]" />
-            </motion.button>
+            </JellyButton>
           )}
         </div>
       </div>

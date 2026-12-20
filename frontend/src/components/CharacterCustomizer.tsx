@@ -13,6 +13,7 @@ import {
   VOICE_OPTIONS,
 } from '../hooks/useCharacterConfig';
 import { AgentAvatar } from './AgentAvatar';
+import { JellyButton } from './JellyButton';
 
 interface CharacterCustomizerProps {
   open: boolean;
@@ -478,14 +479,15 @@ export function CharacterCustomizer({
 
             {/* Footer */}
             <div className="px-6 pb-5 pt-2 shrink-0">
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.98 }}
+              <JellyButton
                 onClick={onClose}
-                className="apple-focus w-full py-2.5 rounded-full bg-apple-accent text-white text-[14px] font-semibold shadow-apple-sm hover:opacity-95 transition-opacity"
+                intensity="normal"
+                maxPull={10}
+                pressScale={1.04}
+                className="apple-focus w-full py-2.5 rounded-full bg-apple-accent text-white text-[14px] font-semibold shadow-apple-sm"
               >
                 Listo
-              </motion.button>
+              </JellyButton>
             </div>
           </motion.div>
         </div>

@@ -14,6 +14,7 @@ import { useEffect, useRef } from 'react';
 import { type CharacterConfig, FINISH_PALETTES } from '../hooks/useCharacterConfig';
 import type { CallState, VideoMode } from '../hooks/useGeminiLiveCall';
 import { AgentAvatar } from './AgentAvatar';
+import { JellyButton } from './JellyButton';
 
 interface LiveCallOverlayProps {
   open: boolean;
@@ -241,14 +242,15 @@ export function LiveCallOverlay({
           >
             {/* Optional secondary video controls: Cámara | Pantalla */}
             <div className="flex items-center gap-3">
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.94 }}
+              <JellyButton
                 onClick={onToggleCamera}
+                intensity="normal"
+                maxPull={12}
+                pressScale={1.08}
                 className={`apple-focus h-9 px-3.5 rounded-full text-[12.5px] font-medium flex items-center gap-2 transition-colors ${
                   videoMode === 'camera'
                     ? 'bg-white text-black'
-                    : 'bg-[#1C1C1E] text-white/85 border border-white/10 hover:bg-[#2C2C2E]'
+                    : 'bg-[#1C1C1E] text-white/85 border border-white/10'
                 }`}
               >
                 {videoMode === 'camera' ? (
@@ -257,16 +259,17 @@ export function LiveCallOverlay({
                   <Video className="w-3.5 h-3.5" />
                 )}
                 <span>Cámara</span>
-              </motion.button>
+              </JellyButton>
 
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.94 }}
+              <JellyButton
                 onClick={onToggleScreen}
+                intensity="normal"
+                maxPull={12}
+                pressScale={1.08}
                 className={`apple-focus h-9 px-3.5 rounded-full text-[12.5px] font-medium flex items-center gap-2 transition-colors ${
                   videoMode === 'screen'
                     ? 'bg-white text-black'
-                    : 'bg-[#1C1C1E] text-white/85 border border-white/10 hover:bg-[#2C2C2E]'
+                    : 'bg-[#1C1C1E] text-white/85 border border-white/10'
                 }`}
               >
                 {videoMode === 'screen' ? (
@@ -275,23 +278,22 @@ export function LiveCallOverlay({
                   <Monitor className="w-3.5 h-3.5" />
                 )}
                 <span>Pantalla</span>
-              </motion.button>
+              </JellyButton>
             </div>
 
             {/* Primary 3 Call Controls: Altavoz | Finalizar | Silenciar */}
             <div className="flex items-center justify-center gap-7">
               <div className="flex flex-col items-center gap-2">
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.92 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                <JellyButton
                   onClick={onToggleSpeaker}
-                  aria-label={speakerOn ? 'Desactivar altavoz' : 'Activar altavoz'}
+                  ariaLabel={speakerOn ? 'Desactivar altavoz' : 'Activar altavoz'}
+                  intensity="bouncy"
+                  maxPull={16}
+                  pressScale={1.12}
                   className={`apple-focus w-16 h-16 rounded-full flex items-center justify-center transition-colors duration-200 ${
                     speakerOn
                       ? 'bg-white text-black'
-                      : 'bg-[#1C1C1E] text-white border border-white/10 hover:bg-[#2C2C2E]'
+                      : 'bg-[#1C1C1E] text-white border border-white/10'
                   }`}
                 >
                   {speakerOn ? (
@@ -299,37 +301,35 @@ export function LiveCallOverlay({
                   ) : (
                     <VolumeX className="w-6 h-6 stroke-[2]" />
                   )}
-                </motion.button>
+                </JellyButton>
                 <span className="text-[12px] font-medium text-[#A1A1A6]">Altavoz</span>
               </div>
 
               <div className="flex flex-col items-center gap-2">
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.92 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                <JellyButton
                   onClick={onEndCall}
-                  aria-label="Finalizar llamada"
-                  className="apple-focus w-16 h-16 rounded-full bg-[#FF3B30] text-white flex items-center justify-center hover:brightness-110 transition-all duration-200"
+                  ariaLabel="Finalizar llamada"
+                  intensity="bouncy"
+                  maxPull={16}
+                  pressScale={1.12}
+                  className="apple-focus w-16 h-16 rounded-full bg-[#FF3B30] text-white flex items-center justify-center"
                 >
                   <PhoneOff className="w-6 h-6 stroke-[2.2]" />
-                </motion.button>
+                </JellyButton>
                 <span className="text-[12px] font-medium text-[#A1A1A6]">Finalizar</span>
               </div>
 
               <div className="flex flex-col items-center gap-2">
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.92 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                <JellyButton
                   onClick={onToggleMute}
-                  aria-label={muted ? 'Activar micrófono' : 'Silenciar micrófono'}
+                  ariaLabel={muted ? 'Activar micrófono' : 'Silenciar micrófono'}
+                  intensity="bouncy"
+                  maxPull={16}
+                  pressScale={1.12}
                   className={`apple-focus w-16 h-16 rounded-full flex items-center justify-center transition-colors duration-200 ${
                     muted
                       ? 'bg-white text-black'
-                      : 'bg-[#1C1C1E] text-white border border-white/10 hover:bg-[#2C2C2E]'
+                      : 'bg-[#1C1C1E] text-white border border-white/10'
                   }`}
                 >
                   {muted ? (
@@ -337,7 +337,7 @@ export function LiveCallOverlay({
                   ) : (
                     <Mic className="w-6 h-6 stroke-[2]" />
                   )}
-                </motion.button>
+                </JellyButton>
                 <span className="text-[12px] font-medium text-[#A1A1A6]">Silenciar</span>
               </div>
             </div>
