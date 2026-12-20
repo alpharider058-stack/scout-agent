@@ -117,7 +117,7 @@ def _build_status() -> SystemStatusResponse:
 
 # --- Health & Status ---
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 async def health():
     return {"ok": True, "status": ws_manager.status}
 
@@ -355,7 +355,7 @@ if _static_dir.exists() and (_static_dir / "index.html").exists():
     if assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
-    @app.get("/{full_path:path}")
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
     async def serve_spa(full_path: str):
         if full_path.startswith("api/") or full_path == "ws":
             raise HTTPException(status_code=404, detail="No encontrado")
