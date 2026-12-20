@@ -149,7 +149,7 @@ export function CommandBar({
       style={{
         paddingBottom: keyboardOpen ? '8px' : '2px',
       }}
-      className="relative z-20 shrink-0 px-4 sm:px-6 pt-1.5"
+      className="relative z-20 shrink-0 px-4 sm:px-6 pt-1"
     >
       <div className="mx-auto w-full max-w-[760px]">
         {error && (
