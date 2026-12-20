@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 
-const STORAGE_KEY = 'scout-device-memory-v1';
 const MAX_MEMORIES = 40;
 
-function loadMemories(): string[] {
+function loadMemories(storageKey: string): string[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -16,19 +15,24 @@ function loadMemories(): string[] {
 }
 
 /**
- * 100% client-side persistent memory stored exclusively in this device/phone browser.
+ * 100% client-side persistent memory isolated per user account on this device.
  * Nothing is ever persisted to the backend server or PC filesystem.
  */
-export function useLocalMemory() {
-  const [memories, setMemories] = useState<string[]>(loadMemories);
+export function useLocalMemory(userId: string) {
+  const storageKey = `scout-u-${userId}-memory`;
+  const [memories, setMemories] = useState<string[]>(() => loadMemories(storageKey));
+
+  useEffect(() => {
+    setMemories(loadMemories(storageKey));
+  }, [storageKey]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(memories));
+      localStorage.setItem(storageKey, JSON.stringify(memories));
     } catch {
       // ignore storage quota errors
     }
-  }, [memories]);
+  }, [storageKey, memories]);
 
   const addMemories = useCallback((items: string[]) => {
     const clean = items.map((s) => s.trim().slice(0, 200)).filter(Boolean);
@@ -50,11 +54,11 @@ export function useLocalMemory() {
   const clearMemories = useCallback(() => {
     setMemories([]);
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(storageKey);
     } catch {
       // ignore
     }
-  }, []);
+  }, [storageKey]);
 
   return { memories, addMemories, clearMemories };
 }

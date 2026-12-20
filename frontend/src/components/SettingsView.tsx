@@ -1,17 +1,19 @@
 import { motion } from 'framer-motion';
-import { Palette, Plug, RefreshCw, Smartphone, Trash2 } from 'lucide-react';
+import { LogOut, Palette, Plug, RefreshCw, Smartphone, Trash2, User } from 'lucide-react';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { SystemStatus } from '../types';
 import { AgentAvatar } from './AgentAvatar';
 import { JellyButton } from './JellyButton';
 
 interface SettingsViewProps {
+  userEmail: string;
   character: CharacterConfig;
   status: SystemStatus | null;
   memoryCount: number;
   reloadingMcp: boolean;
   onReloadMcp: () => void;
   onClearMemory: () => void;
+  onLogout: () => void;
   onOpenCustomizer: () => void;
 }
 
@@ -35,12 +37,14 @@ function StatusPill({ ok, label }: { ok: boolean; label: string }) {
 }
 
 export function SettingsView({
+  userEmail,
   character,
   status,
   memoryCount,
   reloadingMcp,
   onReloadMcp,
   onClearMemory,
+  onLogout,
   onOpenCustomizer,
 }: SettingsViewProps) {
   const displayName = character.name.trim() || 'Scout';
@@ -157,6 +161,31 @@ export function SettingsView({
               ))}
             </div>
           )}
+        </section>
+
+        {/* Active Account & Sign Out */}
+        <section className="rounded-[24px] msg-surface p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-[12px] bg-white/[0.08] text-apple-label flex items-center justify-center shrink-0">
+                <User className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-[14.5px] font-semibold text-apple-label">Cuenta</h2>
+                <p className="text-[12.5px] text-apple-secondary truncate">{userEmail}</p>
+              </div>
+            </div>
+            <JellyButton
+              onClick={onLogout}
+              intensity="normal"
+              maxPull={10}
+              pressScale={1.08}
+              className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-label flex items-center gap-1.5 shrink-0"
+            >
+              <LogOut className="w-3 h-3" />
+              <span>Salir</span>
+            </JellyButton>
+          </div>
         </section>
       </div>
     </div>

@@ -60,8 +60,6 @@ export const DEFAULT_CHARACTER: CharacterConfig = {
   voice: 'Aoede',
 };
 
-const STORAGE_KEY = 'scout-character-v3';
-
 export const FINISH_PALETTES: Record<
   CharacterFinish,
   {
@@ -174,23 +172,19 @@ const VALID_ACCESSORIES: CharacterAccessory[] = ['none', 'aura', 'halo', 'antenn
 const VALID_ENERGIES: CharacterEnergy[] = ['calm', 'lively', 'playful'];
 const VALID_VOICES: CharacterVoice[] = ['Aoede', 'Charon', 'Kore', 'Puck'];
 
-function loadCharacter(): CharacterConfig {
+function loadCharacter(storageKey: string): CharacterConfig {
   try {
-    const raw =
-      localStorage.getItem(STORAGE_KEY) ||
-      localStorage.getItem('scout-character-v2') ||
-      localStorage.getItem('scout-character-v1');
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return DEFAULT_CHARACTER;
     const parsed = JSON.parse(raw);
-    const hasNewKey = Boolean(localStorage.getItem(STORAGE_KEY));
     return {
       name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.slice(0, 24) : DEFAULT_CHARACTER.name,
-      shape: hasNewKey && VALID_SHAPES.includes(parsed.shape) ? parsed.shape : 'blob',
+      shape: VALID_SHAPES.includes(parsed.shape) ? parsed.shape : DEFAULT_CHARACTER.shape,
       finish: VALID_FINISHES.includes(parsed.finish) ? parsed.finish : DEFAULT_CHARACTER.finish,
       eyes: VALID_EYES.includes(parsed.eyes) ? parsed.eyes : DEFAULT_CHARACTER.eyes,
       mouth: VALID_MOUTHS.includes(parsed.mouth) ? parsed.mouth : DEFAULT_CHARACTER.mouth,
       blush: typeof parsed.blush === 'boolean' ? parsed.blush : DEFAULT_CHARACTER.blush,
-      accessory: hasNewKey && VALID_ACCESSORIES.includes(parsed.accessory) ? parsed.accessory : 'none',
+      accessory: VALID_ACCESSORIES.includes(parsed.accessory) ? parsed.accessory : DEFAULT_CHARACTER.accessory,
       energy: VALID_ENERGIES.includes(parsed.energy) ? parsed.energy : DEFAULT_CHARACTER.energy,
       voice: VALID_VOICES.includes(parsed.voice) ? parsed.voice : DEFAULT_CHARACTER.voice,
     };
@@ -199,16 +193,21 @@ function loadCharacter(): CharacterConfig {
   }
 }
 
-export function useCharacterConfig() {
-  const [config, setConfig] = useState<CharacterConfig>(loadCharacter);
+export function useCharacterConfig(userId: string) {
+  const storageKey = `scout-u-${userId}-character`;
+  const [config, setConfig] = useState<CharacterConfig>(() => loadCharacter(storageKey));
+
+  useEffect(() => {
+    setConfig(loadCharacter(storageKey));
+  }, [storageKey]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+      localStorage.setItem(storageKey, JSON.stringify(config));
     } catch {
       // ignore storage quota errors
     }
-  }, [config]);
+  }, [storageKey, config]);
 
   const updateConfig = useCallback((patch: Partial<CharacterConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }));

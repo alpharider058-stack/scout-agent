@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AgentEvent } from '../types';
 
-const STORAGE_KEY = 'scout-local-chat-history-v1';
-const LEGACY_KEY = 'scout-local-call-cards-v1';
 const MAX_SAVED_EVENTS = 250;
 
-function loadHistory(): AgentEvent[] {
+function loadHistory(storageKey: string): AgentEvent[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -20,20 +18,24 @@ function loadHistory(): AgentEvent[] {
 }
 
 /**
- * Automatically persists the ENTIRE chat (user prompts, assistant replies,
- * call summaries, and voice-triggered web tables) strictly on this device
- * inside localStorage — zero data is stored on the server/Render.
+ * Automatically persists the ENTIRE chat isolated per user account strictly on
+ * this device inside localStorage — zero data is stored on the server/Render.
  */
-export function useLocalChatHistory() {
-  const [history, setHistory] = useState<AgentEvent[]>(loadHistory);
+export function useLocalChatHistory(userId: string) {
+  const storageKey = `scout-u-${userId}-history`;
+  const [history, setHistory] = useState<AgentEvent[]>(() => loadHistory(storageKey));
+
+  useEffect(() => {
+    setHistory(loadHistory(storageKey));
+  }, [storageKey]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+      localStorage.setItem(storageKey, JSON.stringify(history));
     } catch {
       // ignore storage quota errors
     }
-  }, [history]);
+  }, [storageKey, history]);
 
   const mergeEvents = useCallback((incoming: AgentEvent[]) => {
     const relevant = incoming.filter((e) => e.kind === 'user' || e.kind === 'final');
@@ -70,12 +72,11 @@ export function useLocalChatHistory() {
   const clearHistory = useCallback(() => {
     setHistory([]);
     try {
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem(LEGACY_KEY);
+      localStorage.removeItem(storageKey);
     } catch {
       // ignore
     }
-  }, []);
+  }, [storageKey]);
 
   return { history, mergeEvents, appendCard, clearHistory };
 }

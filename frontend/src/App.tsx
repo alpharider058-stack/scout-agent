@@ -2,6 +2,7 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { AgentAvatar, type EmotionOverride, type GazeTarget } from './components/AgentAvatar';
+import { AuthScreen } from './components/AuthScreen';
 import { CharacterCustomizer } from './components/CharacterCustomizer';
 import { CommandBar } from './components/CommandBar';
 import { ConversationView } from './components/ConversationView';
@@ -9,6 +10,7 @@ import { LiveCallOverlay } from './components/LiveCallOverlay';
 import { SettingsView } from './components/SettingsView';
 import { type AppSection, TopBar } from './components/TopBar';
 import { useAgentSocket } from './hooks/useAgentSocket';
+import { type AuthUser, useAuth } from './hooks/useAuth';
 import { useCharacterConfig } from './hooks/useCharacterConfig';
 import { useGeminiLiveCall } from './hooks/useGeminiLiveCall';
 import { useLocalChatHistory } from './hooks/useLocalChatHistory';
@@ -42,11 +44,22 @@ function detectEmotionFromText(text: string): EmotionOverride | null {
   return null;
 }
 
-export default function App() {
-  useTheme();
-  const { config: character, updateConfig: updateCharacter, resetConfig: resetCharacter } = useCharacterConfig();
-  const { memories, addMemories, clearMemories } = useLocalMemory();
-  const { history: savedHistory, mergeEvents, appendCard, clearHistory } = useLocalChatHistory();
+function AuthenticatedWorkspace({
+  user,
+  onLogout,
+}: {
+  user: AuthUser;
+  onLogout: () => void;
+}) {
+  const { config: character, updateConfig: updateCharacter, resetConfig: resetCharacter } =
+    useCharacterConfig(user.id);
+  const { memories, addMemories, clearMemories } = useLocalMemory(user.id);
+  const {
+    history: savedHistory,
+    mergeEvents,
+    appendCard,
+    clearHistory,
+  } = useLocalChatHistory(user.id);
   const socket = useAgentSocket();
   const viewport = useVisualViewport();
 
@@ -79,7 +92,6 @@ export default function App() {
     };
   }, []);
 
-  // Automatic happy reaction when an agent task completes
   useEffect(() => {
     if (prevStatusRef.current === 'running' && socket.status === 'completed') {
       flashEmotion({ eyes: 'happy', mouth: 'smile', blush: true }, 3000);
@@ -87,7 +99,6 @@ export default function App() {
     prevStatusRef.current = socket.status;
   }, [socket.status, flashEmotion]);
 
-  // Voice-triggered web search tables land right inside the device-local chat
   const handleWebResult = useCallback(
     (task: string, resultMarkdown: string) => {
       appendCard('user', 'Búsqueda por voz', task);
@@ -97,14 +108,13 @@ export default function App() {
     [appendCard, flashEmotion]
   );
 
-  // Automatically persist every incoming chat message locally on this device
+  // Persist every incoming chat event strictly to this user's local storage
   useEffect(() => {
     if (socket.events.length > 0) {
       mergeEvents(socket.events);
     }
   }, [socket.events, mergeEvents]);
 
-  // Compact history shared with both Chat & Gemini 4 Live voice calls
   const compactHistory = useMemo(
     () =>
       savedHistory.slice(-20).map((evt) => ({
@@ -122,7 +132,6 @@ export default function App() {
     onWebResult: handleWebResult,
   });
 
-  // Merge persisted device chat history with active live WebSocket events (deduplicated)
   const combinedEvents = useMemo(() => {
     const byId = new Map<string, (typeof socket.events)[number]>();
     for (const evt of savedHistory) byId.set(evt.id, evt);
@@ -181,7 +190,6 @@ export default function App() {
       });
       setTaskInput('');
 
-      // Silently extract durable facts to store ONLY on this device (localStorage)
       api
         .extractMemory({ user_message: trimmed, existing_memories: memories })
         .then((res) => {
@@ -224,7 +232,6 @@ export default function App() {
     setCallOpen(false);
 
     if (transcript.length >= 2) {
-      // Save automatic summary card + extract durable facts strictly to this device
       api
         .summarizeCall({ transcript, assistant_name: displayName })
         .then((res) => {
@@ -251,182 +258,228 @@ export default function App() {
     }
   }, [liveCall, displayName, appendCard, memories, addMemories]);
 
+  const handleLogout = useCallback(async () => {
+    try {
+      await api.clearSession();
+    } catch {
+      // ignore if offline
+    }
+    onLogout();
+  }, [onLogout]);
+
   return (
-    <MotionConfig reducedMotion="user">
-      <div
-        style={
-          viewport.keyboardOpen && viewport.height !== null
-            ? {
-                top: viewport.offsetTop,
-                height: `${viewport.height}px`,
-              }
-            : {
-                top: 0,
-                bottom: 0,
-              }
-        }
-        className="fixed left-0 right-0 w-full overflow-hidden flex flex-col bg-apple-canvas text-apple-label"
-      >
-        {/* Ambient Field (hidden automatically in pure black dark mode) */}
-        <div className="ambient-field" aria-hidden="true">
-          <div className="ambient-orb ambient-orb-1" />
-          <div className="ambient-orb ambient-orb-2" />
-          <div className="ambient-orb ambient-orb-3" />
-        </div>
+    <div
+      style={
+        viewport.keyboardOpen && viewport.height !== null
+          ? {
+              top: viewport.offsetTop,
+              height: `${viewport.height}px`,
+            }
+          : {
+              top: 0,
+              bottom: 0,
+            }
+      }
+      className="fixed left-0 right-0 w-full overflow-hidden flex flex-col bg-apple-canvas text-apple-label"
+    >
+      {/* Ambient Field (hidden automatically in pure black dark mode) */}
+      <div className="ambient-field" aria-hidden="true">
+        <div className="ambient-orb ambient-orb-1" />
+        <div className="ambient-orb ambient-orb-2" />
+        <div className="ambient-orb ambient-orb-3" />
+      </div>
 
-        {/* Floating header: Settings/Back (left) · Mini+Name (center) · Call (right) */}
-        <TopBar
-          character={character}
-          connected={socket.connected}
-          section={section}
-          hasConfigWarning={hasConfigWarning}
-          gazeTarget={section === 'chat' ? gazeTarget : null}
-          emotionOverride={emotion}
-          onOpenCustomizer={() => setCustomizerOpen(true)}
-          onToggleSection={() => setSection((prev) => (prev === 'chat' ? 'settings' : 'chat'))}
-          onStartCall={handleStartCall}
-        />
+      {/* Floating header: Settings/Back (left) · Mini+Name (center) · Call (right) */}
+      <TopBar
+        character={character}
+        connected={socket.connected}
+        section={section}
+        hasConfigWarning={hasConfigWarning}
+        gazeTarget={section === 'chat' ? gazeTarget : null}
+        emotionOverride={emotion}
+        onOpenCustomizer={() => setCustomizerOpen(true)}
+        onToggleSection={() => setSection((prev) => (prev === 'chat' ? 'settings' : 'chat'))}
+        onStartCall={handleStartCall}
+      />
 
-        <main className="relative z-10 flex-1 min-h-0 flex flex-col">
-          <AnimatePresence mode="wait">
-            {section === 'settings' ? (
-              <motion.div
-                key="settings-view"
-                initial={{ opacity: 0, y: 12, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -8, scale: 0.99 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-                className="flex-1 min-h-0 flex flex-col"
-              >
-                <SettingsView
-                  character={character}
-                  status={systemStatus}
-                  memoryCount={memories.length}
-                  reloadingMcp={reloadingMcp}
-                  onReloadMcp={handleReloadMcp}
-                  onClearMemory={() => {
-                    clearMemories();
-                    clearHistory();
-                  }}
-                  onOpenCustomizer={() => setCustomizerOpen(true)}
-                />
-              </motion.div>
-            ) : !hasConversation ? (
-              <motion.div
-                key="hero"
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95, y: -16 }}
-                transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-                className="flex-1 min-h-0 flex flex-col items-center justify-center px-6 pt-16 pb-6 select-none"
-              >
-                <AgentAvatar
-                  config={character}
-                  size="hero"
-                  mood="idle"
-                  emotionOverride={emotion}
-                  interactive
-                  trackCursor
-                  gazeTarget={gazeTarget}
-                  onClick={() => setCustomizerOpen(true)}
-                  title="Haz clic para personalizar"
-                />
-
-                <motion.h1
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.08, type: 'spring', stiffness: 320, damping: 28 }}
-                  className="mt-5 text-[28px] sm:text-[32px] font-semibold tracking-[-0.03em] text-apple-label text-center"
-                >
-                  {greeting.title}
-                </motion.h1>
-
-                <motion.button
-                  type="button"
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.14 }}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={() => setCustomizerOpen(true)}
-                  className="apple-focus mt-3 px-3.5 py-1.5 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-secondary hover:text-apple-label transition-colors"
-                >
-                  {greeting.subtitle}
-                </motion.button>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="conversation"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ type: 'spring', stiffness: 340, damping: 32 }}
-                className="flex-1 min-h-0 flex flex-col"
-              >
-                <ConversationView
-                  events={combinedEvents}
-                  status={socket.status}
-                  character={character}
-                  onCustomizeCharacter={() => setCustomizerOpen(true)}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </main>
-
-        {/* Bottom Composer (only visible on Chat section) */}
-        <AnimatePresence initial={false}>
-          {section === 'chat' && (
+      <main className="relative z-10 flex-1 min-h-0 flex flex-col">
+        <AnimatePresence mode="wait">
+          {section === 'settings' ? (
             <motion.div
-              key="composer"
+              key="settings-view"
+              initial={{ opacity: 0, y: 12, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.99 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+              className="flex-1 min-h-0 flex flex-col"
+            >
+              <SettingsView
+                userEmail={user.email}
+                character={character}
+                status={systemStatus}
+                memoryCount={memories.length}
+                reloadingMcp={reloadingMcp}
+                onReloadMcp={handleReloadMcp}
+                onClearMemory={() => {
+                  clearMemories();
+                  clearHistory();
+                }}
+                onLogout={handleLogout}
+                onOpenCustomizer={() => setCustomizerOpen(true)}
+              />
+            </motion.div>
+          ) : !hasConversation ? (
+            <motion.div
+              key="hero"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95, y: -16 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+              className="flex-1 min-h-0 flex flex-col items-center justify-center px-6 pt-16 pb-6 select-none"
+            >
+              <AgentAvatar
+                config={character}
+                size="hero"
+                mood="idle"
+                emotionOverride={emotion}
+                interactive
+                trackCursor
+                gazeTarget={gazeTarget}
+                onClick={() => setCustomizerOpen(true)}
+                title="Haz clic para personalizar"
+              />
+
+              <motion.h1
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.08, type: 'spring', stiffness: 320, damping: 28 }}
+                className="mt-5 text-[28px] sm:text-[32px] font-semibold tracking-[-0.03em] text-apple-label text-center"
+              >
+                {greeting.title}
+              </motion.h1>
+
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.14 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => setCustomizerOpen(true)}
+                className="apple-focus mt-3 px-3.5 py-1.5 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-secondary hover:text-apple-label transition-colors"
+              >
+                {greeting.subtitle}
+              </motion.button>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="conversation"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+              exit={{ opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 340, damping: 32 }}
+              className="flex-1 min-h-0 flex flex-col"
             >
-              <CommandBar
-                value={taskInput}
-                onChange={setTaskInput}
+              <ConversationView
+                events={combinedEvents}
                 status={socket.status}
-                placeholder={`Escribe a ${displayName}…`}
-                keyboardOpen={viewport.keyboardOpen}
-                onRun={handleRun}
-                onStop={handleStop}
-                onGazeChange={setGazeTarget}
-                error={commandError}
+                character={character}
+                onCustomizeCharacter={() => setCustomizerOpen(true)}
               />
             </motion.div>
           )}
         </AnimatePresence>
+      </main>
 
-        <CharacterCustomizer
-          open={customizerOpen}
-          config={character}
-          onChange={updateCharacter}
-          onReset={resetCharacter}
-          onClose={() => setCustomizerOpen(false)}
-        />
+      <AnimatePresence initial={false}>
+        {section === 'chat' && (
+          <motion.div
+            key="composer"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+          >
+            <CommandBar
+              value={taskInput}
+              onChange={setTaskInput}
+              status={socket.status}
+              placeholder={`Escribe a ${displayName}…`}
+              keyboardOpen={viewport.keyboardOpen}
+              onRun={handleRun}
+              onStop={handleStop}
+              onGazeChange={setGazeTarget}
+              error={commandError}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-        {/* Full-screen Gemini 4 Live Voice Call */}
-        <LiveCallOverlay
-          open={callOpen}
-          character={character}
-          callState={liveCall.callState}
-          muted={liveCall.muted}
-          speakerOn={liveCall.speakerOn}
-          videoMode={liveCall.videoMode}
-          videoStream={liveCall.videoStream}
-          searchingTask={liveCall.searchingTask}
-          error={liveCall.error}
-          audioLevel={liveCall.audioLevel}
-          voiceSource={liveCall.voiceSource}
-          durationSeconds={liveCall.durationSeconds}
-          onToggleSpeaker={liveCall.toggleSpeaker}
-          onToggleMute={liveCall.toggleMute}
-          onToggleCamera={liveCall.toggleCamera}
-          onToggleScreen={liveCall.toggleScreen}
-          onEndCall={handleEndCall}
-        />
-      </div>
+      <CharacterCustomizer
+        open={customizerOpen}
+        config={character}
+        onChange={updateCharacter}
+        onReset={resetCharacter}
+        onClose={() => setCustomizerOpen(false)}
+      />
+
+      <LiveCallOverlay
+        open={callOpen}
+        character={character}
+        callState={liveCall.callState}
+        muted={liveCall.muted}
+        speakerOn={liveCall.speakerOn}
+        videoMode={liveCall.videoMode}
+        videoStream={liveCall.videoStream}
+        searchingTask={liveCall.searchingTask}
+        error={liveCall.error}
+        audioLevel={liveCall.audioLevel}
+        voiceSource={liveCall.voiceSource}
+        durationSeconds={liveCall.durationSeconds}
+        onToggleSpeaker={liveCall.toggleSpeaker}
+        onToggleMute={liveCall.toggleMute}
+        onToggleCamera={liveCall.toggleCamera}
+        onToggleScreen={liveCall.toggleScreen}
+        onEndCall={handleEndCall}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  useTheme();
+  const auth = useAuth();
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence mode="wait">
+        {!auth.user ? (
+          <motion.div
+            key="auth-screen"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+          >
+            <AuthScreen
+              error={auth.error}
+              submitting={auth.submitting}
+              onLogin={auth.login}
+              onRegister={auth.register}
+              onClearError={auth.clearError}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key={auth.user.id}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+          >
+            <AuthenticatedWorkspace user={auth.user} onLogout={auth.logout} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </MotionConfig>
   );
 }
