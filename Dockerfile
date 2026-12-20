@@ -28,12 +28,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install system utilities + Node.js (optional for stdio npx MCP servers)
+# Install system utilities + libatomic1 (required by Playwright driver) + Node.js (optional for stdio npx MCP servers)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     gnupg \
     tini \
+    libatomic1 \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
