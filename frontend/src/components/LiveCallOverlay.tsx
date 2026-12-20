@@ -26,7 +26,6 @@ interface LiveCallOverlayProps {
   videoStream: MediaStream | null;
   searchingTask: string | null;
   error: string | null;
-  caption: string;
   audioLevel: number;
   voiceSource: 'none' | 'user' | 'model';
   durationSeconds: number;
@@ -53,7 +52,6 @@ export function LiveCallOverlay({
   videoStream,
   searchingTask,
   error,
-  caption,
   audioLevel,
   voiceSource,
   durationSeconds,
@@ -172,21 +170,12 @@ export function LiveCallOverlay({
               transition={{ type: 'spring', stiffness: 260, damping: 26 }}
               className="relative flex items-center justify-center w-56 h-56"
             >
+              {/* Soft outer aurora glow only (no outline ring) */}
               <motion.div
                 animate={{ scale: auraScale, opacity: auraOpacity }}
                 transition={{ type: 'spring', stiffness: 120, damping: 22, mass: 0.8 }}
                 style={{ backgroundColor: palette.color }}
-                className="absolute w-44 h-44 rounded-full blur-[54px] pointer-events-none"
-              />
-
-              <motion.div
-                animate={{
-                  scale: 0.94 + audioLevel * 0.42,
-                  opacity: audioLevel > 0.04 ? Math.min(0.32, audioLevel * 0.45) : 0,
-                }}
-                transition={{ type: 'spring', stiffness: 140, damping: 24 }}
-                style={{ borderColor: palette.color }}
-                className="absolute w-44 h-44 rounded-full border pointer-events-none"
+                className="absolute w-48 h-48 rounded-full blur-[58px] pointer-events-none"
               />
 
               <motion.div
@@ -203,10 +192,10 @@ export function LiveCallOverlay({
               </motion.div>
             </motion.div>
 
-            {/* Subtle live caption or web search pill */}
-            <div className="min-h-[48px] max-w-[480px] text-center px-4 flex flex-col items-center justify-start gap-2">
+            {/* Only show subtle pill when actively running a web search (no captions/subtitles) */}
+            <div className="min-h-[32px] max-w-[480px] text-center px-4 flex items-center justify-center">
               <AnimatePresence mode="wait">
-                {searchingTask ? (
+                {searchingTask && (
                   <motion.span
                     key="searching-pill"
                     initial={{ opacity: 0, y: 4 }}
@@ -216,18 +205,7 @@ export function LiveCallOverlay({
                   >
                     {searchingTask}
                   </motion.span>
-                ) : caption ? (
-                  <motion.p
-                    key="caption"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.28, ease: 'easeOut' }}
-                    className="text-[15px] leading-relaxed text-white/80"
-                  >
-                    {caption.trim()}
-                  </motion.p>
-                ) : null}
+                )}
               </AnimatePresence>
             </div>
           </div>

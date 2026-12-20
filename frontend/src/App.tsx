@@ -11,7 +11,7 @@ import { type AppSection, TopBar } from './components/TopBar';
 import { useAgentSocket } from './hooks/useAgentSocket';
 import { useCharacterConfig } from './hooks/useCharacterConfig';
 import { useGeminiLiveCall } from './hooks/useGeminiLiveCall';
-import { useLocalCallCards } from './hooks/useLocalCallCards';
+import { useLocalChatHistory } from './hooks/useLocalChatHistory';
 import { useLocalMemory } from './hooks/useLocalMemory';
 import { useTheme } from './hooks/useTheme';
 import { useVisualViewport } from './hooks/useVisualViewport';
@@ -46,7 +46,7 @@ export default function App() {
   useTheme();
   const { config: character, updateConfig: updateCharacter, resetConfig: resetCharacter } = useCharacterConfig();
   const { memories, addMemories, clearMemories } = useLocalMemory();
-  const { cards: localCallCards, appendCard } = useLocalCallCards();
+  const { history: savedHistory, mergeEvents, appendCard, clearHistory } = useLocalChatHistory();
   const socket = useAgentSocket();
   const viewport = useVisualViewport();
 
@@ -97,19 +97,38 @@ export default function App() {
     [appendCard, flashEmotion]
   );
 
+  // Automatically persist every incoming chat message locally on this device
+  useEffect(() => {
+    if (socket.events.length > 0) {
+      mergeEvents(socket.events);
+    }
+  }, [socket.events, mergeEvents]);
+
+  // Compact history shared with both Chat & Gemini 4 Live voice calls
+  const compactHistory = useMemo(
+    () =>
+      savedHistory.slice(-20).map((evt) => ({
+        role: (evt.kind === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+        content: evt.detail || evt.title,
+      })),
+    [savedHistory]
+  );
+
   const liveCall = useGeminiLiveCall({
     assistantName: displayName,
     voice: character.voice,
     memories,
+    chatHistory: compactHistory,
     onWebResult: handleWebResult,
   });
 
-  // Merge live WebSocket events with device-local voice call summaries/tables
+  // Merge persisted device chat history with active live WebSocket events (deduplicated)
   const combinedEvents = useMemo(() => {
-    return [...socket.events, ...localCallCards].sort((a, b) =>
-      a.timestamp.localeCompare(b.timestamp)
-    );
-  }, [socket.events, localCallCards]);
+    const byId = new Map<string, (typeof socket.events)[number]>();
+    for (const evt of savedHistory) byId.set(evt.id, evt);
+    for (const evt of socket.events) byId.set(evt.id, evt);
+    return Array.from(byId.values()).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  }, [socket.events, savedHistory]);
 
   const hasConversation = useMemo(
     () => combinedEvents.some((evt) => evt.kind === 'user'),
@@ -285,7 +304,10 @@ export default function App() {
                   memoryCount={memories.length}
                   reloadingMcp={reloadingMcp}
                   onReloadMcp={handleReloadMcp}
-                  onClearMemory={clearMemories}
+                  onClearMemory={() => {
+                    clearMemories();
+                    clearHistory();
+                  }}
                   onOpenCustomizer={() => setCustomizerOpen(true)}
                 />
               </motion.div>
@@ -395,7 +417,6 @@ export default function App() {
           videoStream={liveCall.videoStream}
           searchingTask={liveCall.searchingTask}
           error={liveCall.error}
-          caption={liveCall.caption}
           audioLevel={liveCall.audioLevel}
           voiceSource={liveCall.voiceSource}
           durationSeconds={liveCall.durationSeconds}

@@ -9,10 +9,16 @@ export interface TranscriptLine {
   text: string;
 }
 
+export interface ChatHistoryItem {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 interface UseGeminiLiveCallOptions {
   assistantName: string;
   voice: CharacterVoice;
   memories: string[];
+  chatHistory: ChatHistoryItem[];
   onWebResult?: (task: string, resultMarkdown: string) => void;
 }
 
@@ -85,6 +91,7 @@ export function useGeminiLiveCall({
   assistantName,
   voice,
   memories,
+  chatHistory,
   onWebResult,
 }: UseGeminiLiveCallOptions) {
   const [callState, setCallState] = useState<CallState>('idle');
@@ -121,11 +128,16 @@ export function useGeminiLiveCall({
   const smoothedLevelRef = useRef(0);
   const transcriptRef = useRef<TranscriptLine[]>([]);
   const memoriesRef = useRef<string[]>(memories);
+  const chatHistoryRef = useRef<ChatHistoryItem[]>(chatHistory);
   const onWebResultRef = useRef(onWebResult);
 
   useEffect(() => {
     memoriesRef.current = memories;
   }, [memories]);
+
+  useEffect(() => {
+    chatHistoryRef.current = chatHistory;
+  }, [chatHistory]);
 
   useEffect(() => {
     onWebResultRef.current = onWebResult;
@@ -508,13 +520,14 @@ export function useGeminiLiveCall({
       };
 
       ws.onopen = () => {
-        // Send device-local memories ephemerally (zero server persistence)
+        // Send device-local memories & recent chat history ephemerally (zero server persistence)
         ws.send(
           JSON.stringify({
             type: 'init',
             name: assistantName || 'Scout',
             voice,
             memory: memoriesRef.current,
+            history: chatHistoryRef.current.slice(-20),
           })
         );
 

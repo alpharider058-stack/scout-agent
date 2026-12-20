@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scout-pwa-v12';
+const CACHE_NAME = 'scout-pwa-v13';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

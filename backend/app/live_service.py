@@ -50,8 +50,9 @@ async def handle_gemini_live_ws(
     safe_name = (assistant_name or "Scout").strip()[:24] or "Scout"
     safe_voice = voice if voice in ALLOWED_VOICES else "Aoede"
 
-    # Wait briefly for an optional {"type": "init", "memory": [...]} packet from the PWA
+    # Wait briefly for an optional {"type": "init", "memory": [...], "history": [...]} packet from the PWA
     memory_items: List[str] = []
+    chat_history: List[dict] = []
     try:
         raw_init = await asyncio.wait_for(websocket.receive(), timeout=0.6)
         if raw_init.get("type") == "websocket.disconnect":
@@ -61,6 +62,11 @@ async def handle_gemini_live_ws(
             if parsed.get("type") == "init":
                 if isinstance(parsed.get("memory"), list):
                     memory_items = [str(m).strip()[:240] for m in parsed["memory"][:30] if str(m).strip()]
+                if isinstance(parsed.get("history"), list):
+                    chat_history = [
+                        item for item in parsed["history"][-20:]
+                        if isinstance(item, dict) and str(item.get("content", "")).strip()
+                    ]
                 if parsed.get("voice") in ALLOWED_VOICES:
                     safe_voice = parsed["voice"]
                 if isinstance(parsed.get("name"), str) and parsed["name"].strip():
@@ -78,6 +84,20 @@ async def handle_gemini_live_ws(
             + joined
             + "\nÚsalos de forma natural cuando sean relevantes."
         )
+
+    history_block = ""
+    if chat_history:
+        lines = []
+        for item in chat_history[-16:]:
+            who = "Usuario" if item.get("role") == "user" else safe_name
+            text = str(item.get("content") or "").strip()[:360]
+            if text:
+                lines.append(f"- {who}: {text}")
+        if lines:
+            history_block = (
+                "\n\nHistorial reciente del chat con el usuario (úsalos para recordar todo lo hablado antes):\n"
+                + "\n".join(lines)
+            )
 
     web_tool = types.Tool(
         function_declarations=[
@@ -125,6 +145,7 @@ async def handle_gemini_live_ws(
                         "se mostrará automáticamente en el chat). "
                         "No uses markdown, emojis ni símbolos al hablar."
                         + memory_block
+                        + history_block
                     )
                 )
             ]

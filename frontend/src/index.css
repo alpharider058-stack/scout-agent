@@ -413,34 +413,35 @@ body {
   box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.36);
 }
 
-/* Silky progressive fade ending cleanly below the centered mini companion's name (safe-area aware) */
+/* Pure progressive blurred fade (no solid dark band behind buttons or mini name) */
 .header-fade-backdrop {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: calc(var(--safe-top) + 106px);
+  height: calc(var(--safe-top) + 108px);
   pointer-events: none;
   z-index: 15;
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
   background: linear-gradient(
     to bottom,
-    var(--bg-canvas) 0%,
-    var(--bg-canvas) calc(var(--safe-top) + 64px),
-    rgba(238, 241, 246, 0.72) calc(var(--safe-top) + 84px),
+    rgba(238, 241, 246, 0.42) 0%,
+    rgba(238, 241, 246, 0.22) 52%,
     rgba(238, 241, 246, 0) 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 0%,
-    #000 calc(var(--safe-top) + 70px),
+    rgba(0, 0, 0, 0.85) calc(var(--safe-top) + 40px),
+    rgba(0, 0, 0, 0.35) calc(var(--safe-top) + 76px),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     #000 0%,
-    #000 calc(var(--safe-top) + 70px),
+    rgba(0, 0, 0, 0.85) calc(var(--safe-top) + 40px),
+    rgba(0, 0, 0, 0.35) calc(var(--safe-top) + 76px),
     transparent 100%
   );
 }
@@ -448,9 +449,8 @@ body {
 .dark .header-fade-backdrop {
   background: linear-gradient(
     to bottom,
-    #000000 0%,
-    #000000 calc(var(--safe-top) + 64px),
-    rgba(0, 0, 0, 0.85) calc(var(--safe-top) + 84px),
+    rgba(0, 0, 0, 0.52) 0%,
+    rgba(0, 0, 0, 0.24) 55%,
     rgba(0, 0, 0, 0) 100%
   );
 }
