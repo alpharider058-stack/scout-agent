@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useMemo, useRef } from 'react';
+import { Download, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { AgentEvent, AgentStatus } from '../types';
 import { AgentAvatar, type AvatarMood } from './AgentAvatar';
@@ -63,7 +64,6 @@ function resolveWorkingState(
   isLatest: boolean,
   globalStatus: AgentStatus
 ): { label: string; mood: AvatarMood } | null {
-  // Once finished (final answer or stopped/errored), hide mini & status completely
   if (turn.finalEvent) return null;
   if (!isLatest || (globalStatus !== 'running' && globalStatus !== 'stopping')) {
     return null;
@@ -71,6 +71,13 @@ function resolveWorkingState(
 
   const last = turn.steps[turn.steps.length - 1];
   if (!last || last.kind === 'thought') {
+    const t = last?.title?.toLowerCase() || '';
+    if (t.includes('editando imagen')) {
+      return { label: 'Editando imagen…', mood: 'thinking' };
+    }
+    if (t.includes('creando imagen')) {
+      return { label: 'Creando imagen…', mood: 'thinking' };
+    }
     return { label: 'Pensando…', mood: 'thinking' };
   }
   if (last.kind === 'browser') {
@@ -91,13 +98,19 @@ function TurnItem({
   isLatest,
   globalStatus,
   character,
+  onOpenImage,
 }: {
   turn: ConversationTurn;
   isLatest: boolean;
   globalStatus: AgentStatus;
   character: CharacterConfig;
+  onOpenImage: (src: string) => void;
 }) {
   const workingState = resolveWorkingState(turn, isLatest, globalStatus);
+  const generatedImage =
+    typeof turn.finalEvent?.payload?.image === 'string'
+      ? (turn.finalEvent.payload.image as string)
+      : null;
 
   return (
     <motion.div
@@ -106,14 +119,14 @@ function TurnItem({
       transition={{ type: 'spring', stiffness: 360, damping: 32 }}
       className="space-y-3.5"
     >
-      {/* User Prompt Bubble (solid gray + crisp white text in dark mode) */}
+      {/* User Prompt Bubble */}
       <div className="flex justify-end">
         <div className="msg-surface max-w-[82%] sm:max-w-[70%] rounded-[22px] rounded-br-[8px] px-4 py-2.5 text-[14.5px] leading-[1.5]">
           {turn.userText}
         </div>
       </div>
 
-      {/* Live Working Indicator — COMPLETELY disappears once response completes */}
+      {/* Live Working Indicator — completely disappears once response completes */}
       <AnimatePresence initial={false}>
         {workingState && (
           <motion.div
@@ -141,7 +154,7 @@ function TurnItem({
         )}
       </AnimatePresence>
 
-      {/* Final Answer Card — solid gray with pure white text, zero mini, zero process drawer */}
+      {/* Final Answer Card (text/tables and/or generated image) */}
       {turn.finalEvent && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -149,9 +162,31 @@ function TurnItem({
           transition={{ type: 'spring', stiffness: 360, damping: 30 }}
           className="w-full"
         >
-          <div className="msg-surface rounded-[24px] px-5 py-4 sm:px-6 sm:py-5">
-            <CleanMarkdown content={turn.finalEvent.detail} />
-          </div>
+          {generatedImage ? (
+            <div className="msg-surface rounded-[24px] p-2.5 sm:p-3 inline-block max-w-full sm:max-w-[78%]">
+              <button
+                type="button"
+                onClick={() => onOpenImage(generatedImage)}
+                className="apple-focus block overflow-hidden rounded-[18px] bg-black cursor-zoom-in"
+                aria-label="Ampliar imagen"
+              >
+                <img
+                  src={generatedImage}
+                  alt={turn.userText}
+                  className="w-full h-auto max-h-[420px] object-contain block"
+                />
+              </button>
+              {turn.finalEvent.detail && (
+                <p className="px-2 pt-2.5 pb-1 text-[13.5px] text-white/85">
+                  {turn.finalEvent.detail}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="msg-surface rounded-[24px] px-5 py-4 sm:px-6 sm:py-5">
+              <CleanMarkdown content={turn.finalEvent.detail} />
+            </div>
+          )}
         </motion.div>
       )}
 
@@ -178,28 +213,87 @@ export function ConversationView({
 }: ConversationViewProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const turns = useMemo(() => buildTurns(events), [events]);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [turns.length, status, events.length]);
 
+  const handleDownload = (src: string) => {
+    const a = document.createElement('a');
+    a.href = src;
+    a.download = `scout-${Date.now()}.jpg`;
+    a.click();
+  };
+
   return (
-    <div
-      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 104px)' }}
-      className="flex-1 min-h-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pb-3"
-    >
-      <div className="mx-auto w-full max-w-[760px] min-h-full flex flex-col justify-end space-y-5">
-        {turns.map((turn, idx) => (
-          <TurnItem
-            key={turn.id}
-            turn={turn}
-            isLatest={idx === turns.length - 1}
-            globalStatus={status}
-            character={character}
-          />
-        ))}
-        <div ref={bottomRef} />
+    <>
+      <div
+        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 104px)' }}
+        className="flex-1 min-h-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pb-3"
+      >
+        <div className="mx-auto w-full max-w-[760px] min-h-full flex flex-col justify-end space-y-5">
+          {turns.map((turn, idx) => (
+            <TurnItem
+              key={turn.id}
+              turn={turn}
+              isLatest={idx === turns.length - 1}
+              globalStatus={status}
+              character={character}
+              onOpenImage={setPreviewImage}
+            />
+          ))}
+          <div ref={bottomRef} />
+        </div>
       </div>
-    </div>
+
+      {/* Tap-to-zoom Fullscreen Image Preview */}
+      <AnimatePresence>
+        {previewImage && (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setPreviewImage(null)}
+            className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4"
+          >
+            <div
+              style={{ top: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
+              className="absolute right-4 flex items-center gap-2 z-10"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => handleDownload(previewImage)}
+                aria-label="Descargar imagen"
+                className="w-10 h-10 rounded-full bg-[#1C1C1E] border border-white/10 text-white flex items-center justify-center"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                aria-label="Cerrar"
+                className="w-10 h-10 rounded-full bg-[#1C1C1E] border border-white/10 text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <motion.img
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+              src={previewImage}
+              alt="Vista ampliada"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85vh] rounded-[20px] object-contain"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

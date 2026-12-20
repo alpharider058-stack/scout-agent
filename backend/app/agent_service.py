@@ -16,6 +16,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from .config import Settings
+from .image_service import generate_flux_image, refine_image_prompt
 from .llm_wrapper import NvidiaNIMChatModel
 from .mcp_service import MCPService, build_pydantic_model_from_schema
 from .models import AgentEvent, BrowserFrame, MCPToolInfo
@@ -112,6 +113,7 @@ class AgentService:
         referenced_notes: Optional[List[str]] = None,
         memory_context: Optional[List[str]] = None,
         recent_history: Optional[List[Dict[str, str]]] = None,
+        last_image_prompt: str = "",
         max_steps: Optional[int] = None,
     ) -> Dict[str, Any]:
         async with self._run_lock:
@@ -148,19 +150,40 @@ class AgentService:
                     referenced_notes=referenced_notes or [],
                     memory_context=memory_context or [],
                     recent_history=recent_history or [],
+                    last_image_prompt=last_image_prompt or "",
                     max_steps=steps_limit,
                 )
             )
             return {"status": "running", "task": task, "max_steps": steps_limit}
 
-    async def _classify_task_mode(self, task: str) -> Literal["fast", "deep", "browser"]:
-        """Decide intelligently whether to answer fast, think deeply, or use Chromium."""
+    async def _classify_task_mode(
+        self,
+        task: str,
+        *,
+        has_previous_image: bool = False,
+    ) -> Literal["fast", "deep", "browser", "image_gen", "image_edit"]:
+        """Decide intelligently whether to answer fast, think deeply, browse web, or generate/edit an image."""
         t = task.strip()
         tl = t.lower()
 
         # Instant zero-latency fast paths
         if re.search(r"https?://|www\.", tl):
             return "browser"
+
+        image_edit_re = re.compile(
+            r"\b(edita|editar|modifica|modificar|cambia|cambiar|cámbiale|ponle|añádele|quítale|"
+            r"hazlo más|hazla más|mismo logo|misma imagen|esa imagen|esa foto|el fondo)\b",
+            re.IGNORECASE,
+        )
+        image_gen_re = re.compile(
+            r"\b(genera|generar|crea|crear|créame|dibuja|dibujar|dibújame|diseña|diseñar|"
+            r"hazme|haz)\s+(una?\s+)?(imagen|foto|ilustraci[oó]n|logo|icono|fondo de pantalla|wallpaper|p[oó]ster|dibujo|arte)\b",
+            re.IGNORECASE,
+        )
+        if has_previous_image and image_edit_re.search(tl):
+            return "image_edit"
+        if image_gen_re.search(tl):
+            return "image_gen"
 
         browser_keywords = (
             "busca", "buscar", "google", "internet", "web", "página", "pagina", "sitio",
@@ -193,17 +216,28 @@ class AgentService:
                 timeout=12.0,
                 max_retries=0,
             )
+            edit_line = (
+                "- image_edit: el usuario quiere modificar o cambiar la imagen generada anteriormente.\n"
+                if has_previous_image
+                else ""
+            )
             router_prompt = (
                 "Clasifica la petición del usuario en EXACTAMENTE una palabra:\n"
+                "- image_gen: pide generar, crear, dibujar o diseñar una imagen, foto, logo, ilustración o wallpaper.\n"
+                f"{edit_line}"
                 "- fast: saludos, charla normal, preguntas breves, datos generales sencillos.\n"
                 "- deep: razonamiento profundo, código, arquitectura, planes detallados, redacción larga, análisis o comparativas sin datos en tiempo real.\n"
                 "- browser: necesita navegar en Internet, buscar información actual/en vivo, precios, noticias, URLs o interactuar con webs.\n\n"
                 f"Petición: {t[:600]}\n"
-                "Responde SOLO con una palabra: fast, deep o browser."
+                "Responde SOLO con una palabra."
             )
             resp = await asyncio.wait_for(router_llm.ainvoke(router_prompt), timeout=12.0)
             raw = (resp.content if isinstance(resp.content, str) else str(resp.content)).strip().lower()
             raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+            if has_previous_image and "image_edit" in raw:
+                return "image_edit"
+            if "image_gen" in raw:
+                return "image_gen"
             if "browser" in raw:
                 return "browser"
             if "deep" in raw:
@@ -705,14 +739,63 @@ class AgentService:
         referenced_notes: List[str],
         memory_context: List[str],
         recent_history: List[Dict[str, str]],
+        last_image_prompt: str,
         max_steps: int,
     ) -> None:
         ws = self.ws
         try:
-            # 0) Smart routing: decide fast reply vs. deep thinking vs. browser-use
-            mode = await self._classify_task_mode(task)
+            # 0) Smart routing: fast / deep / image_gen / image_edit / browser
+            mode = await self._classify_task_mode(
+                task,
+                has_previous_image=bool(last_image_prompt.strip()),
+            )
             if self._stop_requested:
                 await ws.set_status("idle")
+                return
+
+            if mode in ("image_gen", "image_edit"):
+                await ws.emit_event(
+                    AgentEvent(
+                        kind="thought",
+                        title="Editando imagen" if mode == "image_edit" else "Creando imagen",
+                        detail="",
+                    )
+                )
+                prompt_llm = ChatOpenAI(
+                    model=self.settings.nvidia_model,
+                    api_key=self.settings.nvidia_api_key,
+                    base_url=self.settings.nvidia_base_url,
+                    temperature=0.35,
+                    timeout=30.0,
+                    max_retries=1,
+                )
+                refined_prompt = await refine_image_prompt(
+                    prompt_llm,
+                    task,
+                    previous_prompt=last_image_prompt if mode == "image_edit" else None,
+                )
+                data_uri = await generate_flux_image(
+                    api_key=self.settings.effective_image_api_key,
+                    invoke_url=self.settings.nvidia_image_url,
+                    prompt=refined_prompt,
+                    width=1024,
+                    height=1024,
+                )
+                if self._stop_requested:
+                    await ws.set_status("idle")
+                    return
+                await ws.emit_event(
+                    AgentEvent(
+                        kind="final",
+                        title="Imagen lista",
+                        detail="Aquí tienes tu imagen." if mode == "image_gen" else "Aquí tienes la imagen editada.",
+                        payload={
+                            "image": data_uri,
+                            "image_prompt": refined_prompt,
+                        },
+                    )
+                )
+                await ws.set_status("completed")
                 return
 
             if mode in ("fast", "deep"):

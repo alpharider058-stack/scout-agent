@@ -189,6 +189,12 @@ function AuthenticatedWorkspace({
         content: evt.detail || evt.title,
       }));
 
+    const lastImagePrompt =
+      [...combinedEvents]
+        .reverse()
+        .find((evt) => typeof evt.payload?.image_prompt === 'string')
+        ?.payload?.image_prompt as string | undefined;
+
     try {
       await api.runTask({
         task: trimmed,
@@ -196,6 +202,7 @@ function AuthenticatedWorkspace({
         referenced_notes: [],
         memory_context: memories,
         recent_history: recentHistory,
+        last_image_prompt: lastImagePrompt || '',
       });
       sounds.playSend();
       setTaskInput('');

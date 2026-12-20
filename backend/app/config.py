@@ -42,6 +42,17 @@ class Settings(BaseSettings):
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     gemini_live_model: str = Field(default="gemini-4-live", alias="GEMINI_LIVE_MODEL")
 
+    # NVIDIA Image Generation (FLUX.3 Image Klein)
+    nvidia_image_api_key: str = Field(default="", alias="NVIDIA_IMAGE_API_KEY")
+    nvidia_image_model: str = Field(
+        default="black-forest-labs/flux-3-image-klein",
+        alias="NVIDIA_IMAGE_MODEL",
+    )
+    nvidia_image_url: str = Field(
+        default="https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
+        alias="NVIDIA_IMAGE_URL",
+    )
+
     # Web Push Notifications (optional; auto-generated if unset)
     vapid_public_key: str = Field(default="", alias="VAPID_PUBLIC_KEY")
     vapid_private_key: str = Field(default="", alias="VAPID_PRIVATE_KEY")
@@ -139,6 +150,10 @@ class Settings(BaseSettings):
     def gemini_key_configured(self) -> bool:
         key = self.gemini_api_key.strip()
         return bool(key) and not key.startswith("YOUR_")
+
+    @property
+    def effective_image_api_key(self) -> str:
+        return (self.nvidia_image_api_key or self.nvidia_api_key).strip()
 
     @property
     def masked_nvidia_key(self) -> str:

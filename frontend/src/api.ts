@@ -27,6 +27,7 @@ export const api = {
     referenced_notes: string[];
     memory_context?: string[];
     recent_history?: { role: 'user' | 'assistant'; content: string }[];
+    last_image_prompt?: string;
     max_steps?: number;
   }) =>
     request<{ status: string; task: string; max_steps: number }>('/api/agent/run', {

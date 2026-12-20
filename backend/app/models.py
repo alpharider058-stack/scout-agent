@@ -60,6 +60,7 @@ class RunTaskRequest(BaseModel):
     referenced_notes: List[str] = Field(default_factory=list)
     memory_context: List[str] = Field(default_factory=list)
     recent_history: List[Dict[str, str]] = Field(default_factory=list)
+    last_image_prompt: str = Field(default="")
     max_steps: Optional[int] = Field(default=None, ge=1, le=100)
 
 

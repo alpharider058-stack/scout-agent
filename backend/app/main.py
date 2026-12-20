@@ -145,6 +145,7 @@ async def run_agent(request: RunTaskRequest):
             referenced_notes=request.referenced_notes,
             memory_context=request.memory_context,
             recent_history=request.recent_history,
+            last_image_prompt=request.last_image_prompt,
             max_steps=request.max_steps,
         )
     except ValueError as exc:
