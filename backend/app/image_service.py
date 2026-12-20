@@ -7,6 +7,7 @@ are written to server/PC disk.
 from __future__ import annotations
 
 import base64
+import io
 import logging
 import re
 import urllib.parse
@@ -14,6 +15,7 @@ from typing import Optional
 
 import httpx
 from langchain_openai import ChatOpenAI
+from PIL import Image
 
 logger = logging.getLogger("scout.image")
 
@@ -65,6 +67,26 @@ async def refine_image_prompt(
     return user_request.strip()
 
 
+def _strip_bottom_watermark(raw: bytes, fallback_mime: str) -> tuple[bytes, str]:
+    """Crop the bottom watermark band while keeping a clean square aspect ratio."""
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            w, h = img.size
+            if w < 128 or h < 128:
+                return raw, fallback_mime
+            crop_bottom = int(h * 0.915)
+            side = min(w, crop_bottom)
+            left = (w - side) // 2
+            top = max(0, (crop_bottom - side) // 2)
+            cropped = img.crop((left, top, left + side, top + side)).convert("RGB")
+            buf = io.BytesIO()
+            cropped.save(buf, format="JPEG", quality=92, optimize=True)
+            return buf.getvalue(), "image/jpeg"
+    except Exception as exc:
+        logger.debug("Watermark crop skipped (%s)", exc)
+        return raw, fallback_mime
+
+
 async def generate_flux_image(
     *,
     api_key: str = "",
@@ -98,8 +120,9 @@ async def generate_flux_image(
     content_type = (response.headers.get("content-type") or "").lower()
     if response.status_code == 200 and content_type.startswith("image/") and len(response.content) > 2048:
         mime = content_type.split(";", 1)[0].strip() or "image/jpeg"
-        b64 = base64.b64encode(response.content).decode("ascii")
-        return f"data:{mime};base64,{b64}"
+        clean_bytes, clean_mime = _strip_bottom_watermark(response.content, mime)
+        b64 = base64.b64encode(clean_bytes).decode("ascii")
+        return f"data:{clean_mime};base64,{b64}"
 
     if response.status_code in (402, 429):
         match = re.search(r"Retry after (\d+)\s*s", response.text, flags=re.IGNORECASE)

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Download, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { AgentEvent, AgentStatus } from '../types';
 import { AgentAvatar, type AvatarMood } from './AgentAvatar';
@@ -247,58 +248,62 @@ export function ConversationView({
         </div>
       </div>
 
-      {/* Tap-to-zoom Fullscreen Image Preview */}
-      <AnimatePresence>
-        {previewImage && (
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setPreviewImage(null)}
-            style={{
-              paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
-              paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
-            }}
-            className="fixed inset-0 z-[100] bg-black/95 flex flex-col items-center justify-between px-4"
-          >
-            <div
-              className="relative z-20 w-full flex items-center justify-end gap-2.5 shrink-0"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                onClick={() => handleDownload(previewImage)}
-                aria-label="Descargar imagen"
-                className="w-11 h-11 rounded-full bg-[#2C2C2E]/90 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform"
-              >
-                <Download className="w-[18px] h-[18px]" />
-              </button>
-              <button
-                type="button"
+      {/* Tap-to-zoom Fullscreen Image Preview (portal breaks out of header stacking context) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {previewImage && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 onClick={() => setPreviewImage(null)}
-                aria-label="Cerrar"
-                className="w-11 h-11 rounded-full bg-[#2C2C2E]/90 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform"
+                style={{
+                  paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
+                  paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
+                }}
+                className="fixed inset-0 z-[9999] bg-black/95 flex flex-col items-center justify-between px-4"
               >
-                <X className="w-[18px] h-[18px]" />
-              </button>
-            </div>
-            <div className="relative z-0 flex-1 min-h-0 w-full flex items-center justify-center py-4">
-              <motion.img
-                initial={{ scale: 0.92, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.94, opacity: 0 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                src={previewImage}
-                alt="Vista ampliada"
-                onClick={(e) => e.stopPropagation()}
-                className="max-w-full max-h-full rounded-[20px] object-contain"
-              />
-            </div>
-          </motion.div>
+                <div
+                  className="relative z-20 w-full flex items-center justify-end gap-2.5 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleDownload(previewImage)}
+                    aria-label="Descargar imagen"
+                    className="w-11 h-11 rounded-full bg-[#2C2C2E] border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform"
+                  >
+                    <Download className="w-[18px] h-[18px]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewImage(null)}
+                    aria-label="Cerrar"
+                    className="w-11 h-11 rounded-full bg-[#2C2C2E] border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform"
+                  >
+                    <X className="w-[18px] h-[18px]" />
+                  </button>
+                </div>
+                <div className="relative z-0 flex-1 min-h-0 w-full flex items-center justify-center py-4">
+                  <motion.img
+                    initial={{ scale: 0.92, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.94, opacity: 0 }}
+                    transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                    src={previewImage}
+                    alt="Vista ampliada"
+                    onClick={(e) => e.stopPropagation()}
+                    className="max-w-full max-h-full rounded-[20px] object-contain"
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
         )}
-      </AnimatePresence>
     </>
   );
 }
