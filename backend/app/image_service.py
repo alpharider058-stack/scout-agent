@@ -1,4 +1,4 @@
-"""NVIDIA NIM FLUX.3 Image Klein generation service.
+"""Image generation service backed by Pollinations.ai (FLUX, zero API key required).
 
 Returns base64 data URIs directly to the client PWA so zero generated images
 are written to server/PC disk.
@@ -6,14 +6,18 @@ are written to server/PC disk.
 
 from __future__ import annotations
 
+import base64
 import logging
 import re
+import urllib.parse
 from typing import Optional
 
 import httpx
 from langchain_openai import ChatOpenAI
 
 logger = logging.getLogger("scout.image")
+
+POLLINATIONS_BASE_URL = "https://image.pollinations.ai/prompt"
 
 
 def _clean_prompt(raw: str) -> str:
@@ -63,49 +67,49 @@ async def refine_image_prompt(
 
 async def generate_flux_image(
     *,
-    api_key: str,
-    invoke_url: str,
+    api_key: str = "",
+    invoke_url: str = "",
     prompt: str,
     width: int = 1024,
     height: int = 1024,
     timeout_seconds: float = 60.0,
 ) -> str:
-    """Call NVIDIA NIM FLUX.3 Image Klein and return a data URI (image/jpeg or image/png)."""
-    if not api_key.strip():
-        raise ValueError("NVIDIA_IMAGE_API_KEY no está configurada.")
+    """Generate a real image via Pollinations.ai (FLUX) and return a base64 data URI."""
+    encoded_prompt = urllib.parse.quote(prompt.strip()[:850], safe="")
+    flux_url = (
+        f"{POLLINATIONS_BASE_URL}/{encoded_prompt}"
+        f"?width={width}&height={height}&nologo=true&model=flux"
+    )
+    fallback_url = (
+        f"{POLLINATIONS_BASE_URL}/{encoded_prompt}"
+        f"?width={width}&height={height}&nologo=true"
+    )
 
-    headers = {
-        "Authorization": f"Bearer {api_key.strip()}",
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "prompt": prompt,
-        "mode": "t2i",
-        "width": width,
-        "height": height,
-    }
+    async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True) as client:
+        try:
+            response = await client.get(flux_url)
+            if response.status_code >= 500:
+                response = await client.get(fallback_url)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Error de conexión con el generador de imágenes: {exc}"
+            ) from exc
 
-    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
-        response = await client.post(invoke_url, headers=headers, json=payload)
+    content_type = (response.headers.get("content-type") or "").lower()
+    if response.status_code == 200 and content_type.startswith("image/") and len(response.content) > 2048:
+        mime = content_type.split(";", 1)[0].strip() or "image/jpeg"
+        b64 = base64.b64encode(response.content).decode("ascii")
+        return f"data:{mime};base64,{b64}"
 
-    if response.status_code != 200:
+    if response.status_code in (402, 429):
+        match = re.search(r"Retry after (\d+)\s*s", response.text, flags=re.IGNORECASE)
+        if match:
+            secs = match.group(1)
+            raise RuntimeError(
+                f"Demasiadas imágenes seguidas. Espera {secs} segundos e inténtalo de nuevo."
+            )
         raise RuntimeError(
-            f"Error al generar imagen (HTTP {response.status_code}): {response.text[:260]}"
+            "Demasiadas imágenes seguidas. Espera unos segundos e inténtalo de nuevo."
         )
 
-    data = response.json()
-    artifacts = data.get("artifacts") or []
-    if not artifacts or not artifacts[0].get("base64"):
-        raise RuntimeError("La API de imagen no devolvió ningún resultado.")
-
-    finish_reason = str(artifacts[0].get("finishReason") or "").upper()
-    if finish_reason == "CONTENT_FILTERED":
-        raise RuntimeError(
-            "El filtro de NVIDIA bloqueó la imagen (CONTENT_FILTERED). "
-            "Prueba a describirla de otra forma o usar otro proveedor de imagen."
-        )
-
-    b64 = str(artifacts[0]["base64"])
-    mime = "image/png" if b64.startswith("iVBOR") else "image/jpeg"
-    return f"data:{mime};base64,{b64}"
+    raise RuntimeError(f"Error al generar imagen (HTTP {response.status_code}).")
