@@ -147,7 +147,7 @@ export function CommandBar({
   return (
     <div
       style={{
-        paddingBottom: keyboardOpen ? '8px' : '2px',
+        paddingBottom: keyboardOpen ? '8px' : '12px',
       }}
       className="relative z-20 shrink-0 px-4 sm:px-6 pt-1"
     >

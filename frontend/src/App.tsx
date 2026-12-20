@@ -7,8 +7,7 @@ import { CommandBar } from './components/CommandBar';
 import { ConversationView } from './components/ConversationView';
 import { LiveCallOverlay } from './components/LiveCallOverlay';
 import { SettingsView } from './components/SettingsView';
-import { type AppSection, TabBar } from './components/TabBar';
-import { TopBar } from './components/TopBar';
+import { type AppSection, TopBar } from './components/TopBar';
 import { useAgentSocket } from './hooks/useAgentSocket';
 import { useCharacterConfig } from './hooks/useCharacterConfig';
 import { useGeminiLiveCall } from './hooks/useGeminiLiveCall';
@@ -256,14 +255,16 @@ export default function App() {
           <div className="ambient-orb ambient-orb-3" />
         </div>
 
-        {/* Floating centered mini + name over fade + top-right Call button on Chat */}
+        {/* Floating header: Settings/Back (left) · Mini+Name (center) · Call (right) */}
         <TopBar
           character={character}
           connected={socket.connected}
-          showCallButton={section === 'chat'}
+          section={section}
+          hasConfigWarning={hasConfigWarning}
           gazeTarget={section === 'chat' ? gazeTarget : null}
           emotionOverride={emotion}
           onOpenCustomizer={() => setCustomizerOpen(true)}
+          onToggleSection={() => setSection((prev) => (prev === 'chat' ? 'settings' : 'chat'))}
           onStartCall={handleStartCall}
         />
 
@@ -374,15 +375,6 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* Floating 2-Section Tab Bar: hides smoothly while soft keyboard is open so composer sits flush on keyboard */}
-        {!viewport.keyboardOpen && (
-          <TabBar
-            active={section}
-            hasWarning={hasConfigWarning}
-            onChange={setSection}
-          />
-        )}
 
         <CharacterCustomizer
           open={customizerOpen}
