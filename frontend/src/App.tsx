@@ -15,8 +15,11 @@ import { useCharacterConfig } from './hooks/useCharacterConfig';
 import { useGeminiLiveCall } from './hooks/useGeminiLiveCall';
 import { useLocalChatHistory } from './hooks/useLocalChatHistory';
 import { useLocalMemory } from './hooks/useLocalMemory';
+import { usePushNotifications } from './hooks/usePushNotifications';
+import { useSoundEffects } from './hooks/useSoundEffects';
 import { useTheme } from './hooks/useTheme';
 import { useVisualViewport } from './hooks/useVisualViewport';
+import { useWakeLock } from './hooks/useWakeLock';
 import type { SystemStatus } from './types';
 
 function getTimeGreeting(name: string): { title: string; subtitle: string } {
@@ -62,6 +65,8 @@ function AuthenticatedWorkspace({
   } = useLocalChatHistory(user.id);
   const socket = useAgentSocket();
   const viewport = useVisualViewport();
+  const sounds = useSoundEffects(user.id);
+  const push = usePushNotifications();
 
   const [section, setSection] = useState<AppSection>('chat');
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
@@ -75,6 +80,9 @@ function AuthenticatedWorkspace({
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
   const [reloadingMcp, setReloadingMcp] = useState(false);
+
+  // Keep screen awake automatically during live voice calls
+  useWakeLock(callOpen);
 
   const displayName = character.name.trim() || 'Scout';
   const greeting = useMemo(() => getTimeGreeting(displayName), [displayName]);
@@ -95,9 +103,10 @@ function AuthenticatedWorkspace({
   useEffect(() => {
     if (prevStatusRef.current === 'running' && socket.status === 'completed') {
       flashEmotion({ eyes: 'happy', mouth: 'smile', blush: true }, 3000);
+      sounds.playReceive();
     }
     prevStatusRef.current = socket.status;
-  }, [socket.status, flashEmotion]);
+  }, [socket.status, flashEmotion, sounds]);
 
   const handleWebResult = useCallback(
     (task: string, resultMarkdown: string) => {
@@ -188,6 +197,7 @@ function AuthenticatedWorkspace({
         memory_context: memories,
         recent_history: recentHistory,
       });
+      sounds.playSend();
       setTaskInput('');
 
       api
@@ -199,7 +209,7 @@ function AuthenticatedWorkspace({
     } catch (err) {
       setCommandError(err instanceof Error ? err.message : 'No se pudo iniciar la tarea.');
     }
-  }, [taskInput, memories, combinedEvents, addMemories, flashEmotion]);
+  }, [taskInput, memories, combinedEvents, addMemories, flashEmotion, sounds]);
 
   const handleStop = useCallback(async () => {
     setCommandError(null);
@@ -223,11 +233,13 @@ function AuthenticatedWorkspace({
   }, [refreshStatus]);
 
   const handleStartCall = useCallback(() => {
+    sounds.playCallStart();
     setCallOpen(true);
     liveCall.startCall();
-  }, [liveCall]);
+  }, [liveCall, sounds]);
 
   const handleEndCall = useCallback(() => {
+    sounds.playCallEnd();
     const transcript = liveCall.endCall();
     setCallOpen(false);
 
@@ -256,7 +268,7 @@ function AuthenticatedWorkspace({
           .catch(() => {});
       }
     }
-  }, [liveCall, displayName, appendCard, memories, addMemories]);
+  }, [liveCall, displayName, appendCard, memories, addMemories, sounds]);
 
   const handleLogout = useCallback(async () => {
     try {
@@ -319,6 +331,13 @@ function AuthenticatedWorkspace({
                 status={systemStatus}
                 memoryCount={memories.length}
                 reloadingMcp={reloadingMcp}
+                soundsEnabled={sounds.soundsEnabled}
+                pushSupported={push.pushSupported}
+                pushEnabled={push.pushEnabled}
+                pushBusy={push.pushBusy}
+                pushError={push.pushError}
+                onToggleSounds={sounds.toggleSounds}
+                onTogglePush={push.togglePush}
                 onReloadMcp={handleReloadMcp}
                 onClearMemory={() => {
                   clearMemories();

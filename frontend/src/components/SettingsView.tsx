@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { LogOut, Palette, Plug, RefreshCw, Smartphone, Trash2, User } from 'lucide-react';
+import { Bell, LogOut, Palette, Plug, RefreshCw, Smartphone, Trash2, User, Volume2 } from 'lucide-react';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { SystemStatus } from '../types';
 import { AgentAvatar } from './AgentAvatar';
@@ -11,6 +11,13 @@ interface SettingsViewProps {
   status: SystemStatus | null;
   memoryCount: number;
   reloadingMcp: boolean;
+  soundsEnabled: boolean;
+  pushSupported: boolean;
+  pushEnabled: boolean;
+  pushBusy: boolean;
+  pushError: string | null;
+  onToggleSounds: () => void;
+  onTogglePush: () => void;
   onReloadMcp: () => void;
   onClearMemory: () => void;
   onLogout: () => void;
@@ -42,6 +49,13 @@ export function SettingsView({
   status,
   memoryCount,
   reloadingMcp,
+  soundsEnabled,
+  pushSupported,
+  pushEnabled,
+  pushBusy,
+  pushError,
+  onToggleSounds,
+  onTogglePush,
   onReloadMcp,
   onClearMemory,
   onLogout,
@@ -85,6 +99,87 @@ export function SettingsView({
             <span>Editar</span>
           </span>
         </motion.button>
+
+        {/* Subtle Sounds & Push Notifications */}
+        <section className="rounded-[24px] msg-surface p-5 space-y-4">
+          {/* Sonidos suaves */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-[12px] bg-white/[0.08] text-apple-label flex items-center justify-center">
+                <Volume2 className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-[14.5px] font-semibold text-apple-label">
+                  Sonidos suaves
+                </h2>
+                <p className="text-[12.5px] text-apple-secondary">
+                  Tonos discretos al enviar, responder y llamar
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={soundsEnabled}
+              onClick={onToggleSounds}
+              className={`apple-focus relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                soundsEnabled ? 'bg-apple-accent' : 'bg-white/20'
+              }`}
+            >
+              <motion.span
+                layout
+                transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm ${
+                  soundsEnabled ? 'left-[22px]' : 'left-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="border-t border-apple-hairline" />
+
+          {/* Notificaciones Push */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-[12px] bg-[#FF9500]/[0.15] text-[#FF9F0A] flex items-center justify-center">
+                  <Bell className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-[14.5px] font-semibold text-apple-label">
+                    Notificaciones push
+                  </h2>
+                  <p className="text-[12.5px] text-apple-secondary">
+                    {pushSupported
+                      ? 'Avisar al terminar búsquedas en segundo plano'
+                      : 'Añade la app a la pantalla de inicio para usarlas'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={pushEnabled}
+                disabled={!pushSupported || pushBusy}
+                onClick={onTogglePush}
+                className={`apple-focus relative w-11 h-6 rounded-full transition-colors shrink-0 disabled:opacity-40 ${
+                  pushEnabled ? 'bg-apple-accent' : 'bg-white/20'
+                }`}
+              >
+                <motion.span
+                  layout
+                  transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm ${
+                    pushEnabled ? 'left-[22px]' : 'left-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+            {pushError && (
+              <p className="text-[12px] text-[#FF453A] pl-12">{pushError}</p>
+            )}
+          </div>
+        </section>
 
         {/* Device-local Private Memory (zero PC/server storage) */}
         <section className="rounded-[24px] msg-surface p-5">

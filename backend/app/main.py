@@ -26,6 +26,7 @@ from .models import (
     SystemStatusResponse,
 )
 from .obsidian_service import ObsidianService
+from .push_service import PushService
 from .skills_service import SkillsService
 from .ws_manager import WebSocketManager
 
@@ -46,12 +47,18 @@ mcp_service = MCPService(
     config_path=settings.resolved_mcp_config_path,
     tool_timeout_seconds=settings.mcp_tool_timeout_seconds,
 )
+push_service = PushService(
+    public_key=settings.vapid_public_key,
+    private_key=settings.vapid_private_key,
+    subject=settings.vapid_subject,
+)
 agent_service = AgentService(
     settings=settings,
     ws_manager=ws_manager,
     obsidian=obsidian_service,
     skills=skills_service,
     mcp=mcp_service,
+    push=push_service,
 )
 
 
@@ -315,6 +322,31 @@ async def reload_mcp_servers():
         )
     )
     return summary
+
+
+# --- Web Push Notifications ---
+
+@app.get("/api/push/public-key")
+async def get_push_public_key():
+    return {
+        "public_key": push_service.public_key_b64,
+        "subscriptions": push_service.subscription_count,
+    }
+
+
+@app.post("/api/push/subscribe")
+async def subscribe_push(subscription: dict):
+    ok = push_service.subscribe(subscription)
+    if not ok:
+        raise HTTPException(status_code=400, detail="Suscripción push inválida.")
+    return {"ok": True, "subscriptions": push_service.subscription_count}
+
+
+@app.post("/api/push/unsubscribe")
+async def unsubscribe_push(payload: dict):
+    endpoint = str(payload.get("endpoint") or "")
+    push_service.unsubscribe(endpoint)
+    return {"ok": True, "subscriptions": push_service.subscription_count}
 
 
 # --- WebSocket Stream ---

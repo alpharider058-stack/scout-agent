@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     gemini_live_model: str = Field(default="gemini-4-live", alias="GEMINI_LIVE_MODEL")
 
+    # Web Push Notifications (optional; auto-generated if unset)
+    vapid_public_key: str = Field(default="", alias="VAPID_PUBLIC_KEY")
+    vapid_private_key: str = Field(default="", alias="VAPID_PRIVATE_KEY")
+    vapid_subject: str = Field(default="mailto:scout@localhost", alias="VAPID_SUBJECT")
+
     # Agent execution limits
     agent_max_steps: int = Field(default=30, alias="AGENT_MAX_STEPS")
     agent_step_timeout_seconds: float = Field(default=120.0, alias="AGENT_STEP_TIMEOUT_SECONDS")

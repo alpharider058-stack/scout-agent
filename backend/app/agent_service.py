@@ -20,6 +20,7 @@ from .llm_wrapper import NvidiaNIMChatModel
 from .mcp_service import MCPService, build_pydantic_model_from_schema
 from .models import AgentEvent, BrowserFrame, MCPToolInfo
 from .obsidian_service import ObsidianService
+from .push_service import PushService
 from .skills_service import SkillsService
 from .ws_manager import WebSocketManager
 
@@ -82,12 +83,14 @@ class AgentService:
         obsidian: ObsidianService,
         skills: SkillsService,
         mcp: MCPService,
+        push: Optional[PushService] = None,
     ) -> None:
         self.settings = settings
         self.ws = ws_manager
         self.obsidian = obsidian
         self.skills = skills
         self.mcp = mcp
+        self.push = push
 
         self._run_task: Optional[asyncio.Task[Any]] = None
         self._frame_task: Optional[asyncio.Task[Any]] = None
@@ -1006,6 +1009,13 @@ class AgentService:
                     )
                 )
                 await ws.set_status("completed")
+                if self.push is not None:
+                    preview = re.sub(r"[#*`|_]+", " ", final_text)
+                    preview = re.sub(r"\s+", " ", preview).strip()[:140]
+                    await self.push.notify_all(
+                        title="Búsqueda completada",
+                        body=preview or "Tu resultado ya está listo en el chat.",
+                    )
             elif errors:
                 await ws.emit_event(
                     AgentEvent(
@@ -1016,6 +1026,11 @@ class AgentService:
                     )
                 )
                 await ws.set_status("error")
+                if self.push is not None:
+                    await self.push.notify_all(
+                        title="Búsqueda con error",
+                        body="No se pudo completar la tarea web. Abre la app para verlo.",
+                    )
             else:
                 await ws.emit_event(
                     AgentEvent(
