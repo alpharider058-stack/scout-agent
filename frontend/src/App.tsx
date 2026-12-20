@@ -244,7 +244,7 @@ export default function App() {
               }
             : {
                 top: 0,
-                bottom: 0,
+                bottom: 'calc(-1 * env(safe-area-inset-bottom, 0px) * 0.72)',
               }
         }
         className="fixed left-0 right-0 w-full overflow-hidden flex flex-col bg-apple-canvas text-apple-label"
