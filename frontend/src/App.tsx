@@ -15,6 +15,7 @@ import { useGeminiLiveCall } from './hooks/useGeminiLiveCall';
 import { useLocalCallCards } from './hooks/useLocalCallCards';
 import { useLocalMemory } from './hooks/useLocalMemory';
 import { useTheme } from './hooks/useTheme';
+import { useVisualViewport } from './hooks/useVisualViewport';
 import type { SystemStatus } from './types';
 
 function getTimeGreeting(name: string): { title: string; subtitle: string } {
@@ -48,6 +49,7 @@ export default function App() {
   const { memories, addMemories, clearMemories } = useLocalMemory();
   const { cards: localCallCards, appendCard } = useLocalCallCards();
   const socket = useAgentSocket();
+  const viewport = useVisualViewport();
 
   const [section, setSection] = useState<AppSection>('chat');
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
@@ -233,7 +235,13 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden flex flex-col bg-apple-canvas text-apple-label">
+      <div
+        style={{
+          top: viewport.offsetTop,
+          height: viewport.height !== null ? `${viewport.height}px` : '100%',
+        }}
+        className="fixed left-0 right-0 w-full overflow-hidden flex flex-col bg-apple-canvas text-apple-label"
+      >
         {/* Ambient Field (hidden automatically in pure black dark mode) */}
         <div className="ambient-field" aria-hidden="true">
           <div className="ambient-orb ambient-orb-1" />
@@ -350,6 +358,7 @@ export default function App() {
                 onChange={setTaskInput}
                 status={socket.status}
                 placeholder={`Escribe a ${displayName}…`}
+                keyboardOpen={viewport.keyboardOpen}
                 onRun={handleRun}
                 onStop={handleStop}
                 onGazeChange={setGazeTarget}
@@ -359,12 +368,14 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Floating 2-Section Tab Bar: Chat | Settings */}
-        <TabBar
-          active={section}
-          hasWarning={hasConfigWarning}
-          onChange={setSection}
-        />
+        {/* Floating 2-Section Tab Bar: hides smoothly while soft keyboard is open so composer sits flush on keyboard */}
+        {!viewport.keyboardOpen && (
+          <TabBar
+            active={section}
+            hasWarning={hasConfigWarning}
+            onChange={setSection}
+          />
+        )}
 
         <CharacterCustomizer
           open={customizerOpen}

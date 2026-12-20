@@ -9,6 +9,7 @@ interface CommandBarProps {
   onChange: (value: string) => void;
   status: AgentStatus;
   placeholder?: string;
+  keyboardOpen?: boolean;
   onRun: () => void;
   onStop: () => void;
   onGazeChange?: (target: GazeTarget | null) => void;
@@ -83,6 +84,7 @@ export function CommandBar({
   onChange,
   status,
   placeholder = 'Pregunta lo que necesites…',
+  keyboardOpen = false,
   onRun,
   onStop,
   onGazeChange,
@@ -133,6 +135,9 @@ export function CommandBar({
       if (!isRunning && value.trim()) {
         onGazeChange?.(null);
         onRun();
+        if (window.navigator.maxTouchPoints > 0) {
+          textareaRef.current?.blur();
+        }
       }
       return;
     }
@@ -140,7 +145,12 @@ export function CommandBar({
   };
 
   return (
-    <div className="relative z-20 shrink-0 px-4 sm:px-6 pb-2 pt-1.5">
+    <div
+      style={{
+        paddingBottom: keyboardOpen ? '8px' : '6px',
+      }}
+      className="relative z-20 shrink-0 px-4 sm:px-6 pt-1.5"
+    >
       <div className="mx-auto w-full max-w-[760px]">
         {error && (
           <motion.div
@@ -156,6 +166,7 @@ export function CommandBar({
           <textarea
             ref={textareaRef}
             rows={1}
+            enterKeyHint="send"
             value={value}
             onChange={(e) => {
               onChange(e.target.value);
@@ -163,15 +174,19 @@ export function CommandBar({
             }}
             onClick={() => emitCaretGaze(false)}
             onFocus={() => {
+              if (window.scrollY !== 0) window.scrollTo(0, 0);
               if (value.length > 0) emitCaretGaze(false);
             }}
             onBlur={() => {
               if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
               onGazeChange?.(null);
+              window.setTimeout(() => {
+                if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+              }, 60);
             }}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
-            className="flex-1 resize-none bg-transparent py-2 text-[15px] leading-[1.45] text-apple-label placeholder:text-apple-tertiary focus:outline-none apple-scroll"
+            className="flex-1 resize-none bg-transparent py-2 text-[16px] leading-[1.4] text-apple-label placeholder:text-apple-tertiary focus:outline-none apple-scroll"
           />
 
           {isRunning ? (
@@ -189,9 +204,13 @@ export function CommandBar({
             <motion.button
               type="button"
               whileTap={{ scale: 0.92 }}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 onGazeChange?.(null);
                 onRun();
+                if (window.navigator.maxTouchPoints > 0) {
+                  textareaRef.current?.blur();
+                }
               }}
               disabled={!value.trim()}
               aria-label="Enviar"
