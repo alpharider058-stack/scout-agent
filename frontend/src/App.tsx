@@ -15,6 +15,7 @@ import { useAgentSocket } from './hooks/useAgentSocket';
 import { type AuthUser, useAuth } from './hooks/useAuth';
 import { useCharacterConfig } from './hooks/useCharacterConfig';
 import { useGeminiLiveCall } from './hooks/useGeminiLiveCall';
+import { useGoogleOAuth } from './hooks/useGoogleOAuth';
 import { useLocalChatHistory } from './hooks/useLocalChatHistory';
 import { useLocalMemory } from './hooks/useLocalMemory';
 import { usePushNotifications } from './hooks/usePushNotifications';
@@ -72,6 +73,7 @@ function AuthenticatedWorkspace({
   const sounds = useSoundEffects(user.id);
   const push = usePushNotifications();
   const { voiceProfile, saveVoiceProfile, clearVoiceProfile } = useVoiceProfile(user.id);
+  const googleAuth = useGoogleOAuth(user.id);
 
   const [section, setSection] = useState<AppSection>('chat');
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
@@ -146,6 +148,7 @@ function AuthenticatedWorkspace({
     memories,
     chatHistory: compactHistory,
     voiceProfile,
+    googleAccessToken: googleAuth.googleAccount?.access_token ?? '',
     onWebResult: handleWebResult,
   });
 
@@ -206,6 +209,7 @@ function AuthenticatedWorkspace({
         ?.payload?.image_prompt as string | undefined;
 
     const outgoingAttachments = attachments.map(({ preview: _preview, ...rest }) => rest);
+    const googleAccessToken = await googleAuth.getValidGoogleAccessToken();
 
     try {
       await api.runTask({
@@ -216,6 +220,7 @@ function AuthenticatedWorkspace({
         recent_history: recentHistory,
         last_image_prompt: lastImagePrompt || '',
         attachments: outgoingAttachments,
+        google_access_token: googleAccessToken,
       });
       sounds.playSend();
       setTaskInput('');
@@ -232,7 +237,7 @@ function AuthenticatedWorkspace({
     } catch (err) {
       setCommandError(err instanceof Error ? err.message : 'No se pudo iniciar la tarea.');
     }
-  }, [taskInput, attachments, memories, combinedEvents, addMemories, flashEmotion, sounds]);
+  }, [taskInput, attachments, memories, combinedEvents, addMemories, flashEmotion, sounds, googleAuth]);
 
   const handleStop = useCallback(async () => {
     setCommandError(null);
@@ -396,6 +401,12 @@ function AuthenticatedWorkspace({
                 pushEnabled={push.pushEnabled}
                 pushBusy={push.pushBusy}
                 pushError={push.pushError}
+                googleEmail={googleAuth.googleAccount?.email ?? null}
+                googleConfigured={googleAuth.googleConfigured}
+                googleBusy={googleAuth.googleBusy}
+                googleError={googleAuth.googleError}
+                onConnectGoogle={googleAuth.connectGoogle}
+                onDisconnectGoogle={googleAuth.disconnectGoogle}
                 onToggleSounds={sounds.toggleSounds}
                 onTogglePush={push.togglePush}
                 onResetVoiceProfile={clearVoiceProfile}

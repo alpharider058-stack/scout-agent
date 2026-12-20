@@ -16,6 +16,11 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from .config import Settings
+from .google_mcp_service import (
+    GOOGLE_TOOL_NAMES,
+    execute_google_tool,
+    get_google_function_declarations,
+)
 from .image_service import generate_flux_image, refine_image_prompt
 from .llm_wrapper import NvidiaNIMChatModel
 from .mcp_service import MCPService, build_pydantic_model_from_schema
@@ -115,6 +120,7 @@ class AgentService:
         recent_history: Optional[List[Dict[str, str]]] = None,
         last_image_prompt: str = "",
         attachments: Optional[List[Dict[str, Any]]] = None,
+        google_access_token: str = "",
         max_steps: Optional[int] = None,
     ) -> Dict[str, Any]:
         async with self._run_lock:
@@ -170,6 +176,7 @@ class AgentService:
                     recent_history=recent_history or [],
                     last_image_prompt=last_image_prompt or "",
                     attachments=safe_attachments,
+                    google_access_token=google_access_token or "",
                     max_steps=steps_limit,
                 )
             )
@@ -418,6 +425,102 @@ class AgentService:
         )
         text = resp.content if isinstance(resp.content, str) else str(resp.content)
         return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+    @staticmethod
+    def _mentions_google_workspace(task: str) -> bool:
+        tl = task.lower()
+        return bool(
+            re.search(
+                r"\b(gmail|correo|correos|email|emails|bandeja|inbox|calendar|calendario|"
+                r"agenda|evento|eventos|reuni[oó]n|reuniones|cita|citas|drive|google drive|"
+                r"google docs|google sheets|mi hoja|mis archivos)\b",
+                tl,
+            )
+        )
+
+    async def _run_google_tools_response(
+        self,
+        *,
+        task: str,
+        google_access_token: str,
+        memory_context: List[str],
+        recent_history: List[Dict[str, str]],
+    ) -> str:
+        """Execute Gmail / Calendar / Drive tools natively via Gemini function calling."""
+        from google import genai
+        from google.genai import types
+
+        memory_block = ""
+        if memory_context:
+            clean_mem = "\n".join(f"- {m.strip()}" for m in memory_context[:25] if m.strip())
+            if clean_mem:
+                memory_block = "\n\nRecuerdos del usuario:\n" + clean_mem
+
+        system_text = (
+            "Eres un asistente personal inteligente con acceso directo a la cuenta de Google del usuario "
+            "(Gmail, Google Calendar y Google Drive). Usa las herramientas necesarias para consultar o crear "
+            "lo que te pida y responde en español de forma clara y compacta. "
+            "Cuando muestres correos, eventos o archivos, usa tablas Markdown limpias y bien hechas. "
+            "NO uses emojis ni símbolos decorativos."
+            + memory_block
+        )
+
+        history_lines: List[str] = []
+        for item in recent_history[-6:]:
+            role = item.get("role")
+            content = str(item.get("content") or "").strip()
+            if content:
+                history_lines.append(f"{'Usuario' if role == 'user' else 'Asistente'}: {content[:800]}")
+
+        user_prompt = task.strip()
+        if history_lines:
+            user_prompt = "Contexto reciente:\n" + "\n".join(history_lines) + "\n\nSolicitud actual:\n" + user_prompt
+
+        client = genai.Client(api_key=self.settings.nvidia_api_key)
+        config = types.GenerateContentConfig(
+            system_instruction=system_text,
+            tools=[types.Tool(function_declarations=get_google_function_declarations())],
+            temperature=0.25,
+        )
+        contents: List[Any] = [types.Content(role="user", parts=[types.Part.from_text(text=user_prompt)])]
+
+        for _ in range(4):
+            resp = await asyncio.wait_for(
+                asyncio.to_thread(
+                    lambda c=contents: client.models.generate_content(
+                        model=self.settings.nvidia_model,
+                        contents=c,
+                        config=config,
+                    )
+                ),
+                timeout=max(60.0, float(self.settings.llm_timeout_seconds)),
+            )
+
+            fn_calls = getattr(resp, "function_calls", None) or []
+            if not fn_calls:
+                return (resp.text or "").strip()
+
+            if resp.candidates and resp.candidates[0].content:
+                contents.append(resp.candidates[0].content)
+
+            response_parts: List[Any] = []
+            for fc in fn_calls:
+                fn_name = str(fc.name or "")
+                fn_args = dict(fc.args or {}) if getattr(fc, "args", None) else {}
+                if fn_name in GOOGLE_TOOL_NAMES:
+                    result = await execute_google_tool(
+                        access_token=google_access_token,
+                        name=fn_name,
+                        args=fn_args,
+                    )
+                else:
+                    result = {"error": f"Herramienta no disponible: {fn_name}"}
+                response_parts.append(
+                    types.Part.from_function_response(name=fn_name, response=result)
+                )
+            contents.append(types.Content(role="user", parts=response_parts))
+
+        return "He completado la consulta en tu cuenta de Google."
 
     async def _run_direct_response(
         self,
@@ -913,6 +1016,7 @@ class AgentService:
         recent_history: List[Dict[str, str]],
         last_image_prompt: str,
         attachments: Optional[List[Dict[str, Any]]] = None,
+        google_access_token: str = "",
         max_steps: int,
     ) -> None:
         ws = self.ws
@@ -940,6 +1044,34 @@ class AgentService:
                         kind="final",
                         title="Respuesta",
                         detail=reply or "He revisado el archivo adjunto.",
+                    )
+                )
+                await ws.set_status("completed")
+                return
+
+            # 0a2) Google Workspace MCP fast-path (Gmail / Calendar / Drive) using per-user OAuth token
+            if google_access_token.strip() and self._mentions_google_workspace(task):
+                await ws.emit_event(
+                    AgentEvent(
+                        kind="thought",
+                        title="Consultando Google",
+                        detail="",
+                    )
+                )
+                reply = await self._run_google_tools_response(
+                    task=task,
+                    google_access_token=google_access_token,
+                    memory_context=memory_context,
+                    recent_history=recent_history,
+                )
+                if self._stop_requested:
+                    await ws.set_status("idle")
+                    return
+                await ws.emit_event(
+                    AgentEvent(
+                        kind="final",
+                        title="Respuesta",
+                        detail=reply,
                     )
                 )
                 await ws.set_status("completed")

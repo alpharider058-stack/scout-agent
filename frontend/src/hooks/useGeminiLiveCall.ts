@@ -26,6 +26,7 @@ interface UseGeminiLiveCallOptions {
   memories: string[];
   chatHistory: ChatHistoryItem[];
   voiceProfile?: VoiceProfile | null;
+  googleAccessToken?: string;
   onWebResult?: (task: string, resultMarkdown: string) => void;
 }
 
@@ -100,6 +101,7 @@ export function useGeminiLiveCall({
   memories,
   chatHistory,
   voiceProfile = null,
+  googleAccessToken = '',
   onWebResult,
 }: UseGeminiLiveCallOptions) {
   const [callState, setCallState] = useState<CallState>('idle');
@@ -139,6 +141,7 @@ export function useGeminiLiveCall({
   const memoriesRef = useRef<string[]>(memories);
   const chatHistoryRef = useRef<ChatHistoryItem[]>(chatHistory);
   const voiceProfileRef = useRef<VoiceProfile | null>(voiceProfile);
+  const googleTokenRef = useRef<string>(googleAccessToken);
   const speakerMatchedRef = useRef<boolean | null>(null);
   const onWebResultRef = useRef(onWebResult);
 
@@ -153,6 +156,10 @@ export function useGeminiLiveCall({
   useEffect(() => {
     voiceProfileRef.current = voiceProfile;
   }, [voiceProfile]);
+
+  useEffect(() => {
+    googleTokenRef.current = googleAccessToken;
+  }, [googleAccessToken]);
 
   useEffect(() => {
     onWebResultRef.current = onWebResult;
@@ -609,6 +616,7 @@ export function useGeminiLiveCall({
             name: assistantName || 'Scout',
             voice,
             voice_owner_name: voiceProfileRef.current?.name || '',
+            google_access_token: googleTokenRef.current || '',
             memory: memoriesRef.current,
             history: chatHistoryRef.current.slice(-20),
           })

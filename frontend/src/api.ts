@@ -29,6 +29,7 @@ export const api = {
     recent_history?: { role: 'user' | 'assistant'; content: string }[];
     last_image_prompt?: string;
     attachments?: Omit<ChatAttachment, 'preview'>[];
+    google_access_token?: string;
     max_steps?: number;
   }) =>
     request<{ status: string; task: string; max_steps: number }>('/api/agent/run', {
@@ -81,6 +82,41 @@ export const api = {
   reloadMcp: () =>
     request<SystemStatus['mcp']>('/api/mcp/reload', {
       method: 'POST',
+    }),
+
+  getGoogleOAuthStatus: () => request<{ configured: boolean }>('/api/oauth/google/status'),
+
+  getGoogleOAuthUrl: (payload: {
+    redirect_uri: string;
+    state: string;
+    code_challenge: string;
+  }) =>
+    request<{ url: string; redirect_uri: string }>('/api/oauth/google/url', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  exchangeGoogleOAuthCode: (payload: {
+    code: string;
+    redirect_uri: string;
+    code_verifier: string;
+  }) =>
+    request<{
+      access_token: string;
+      refresh_token: string;
+      expires_in: number;
+      email: string;
+      name: string;
+      picture: string;
+    }>('/api/oauth/google/exchange', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  refreshGoogleOAuthToken: (refresh_token: string) =>
+    request<{ access_token: string; expires_in: number }>('/api/oauth/google/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refresh_token }),
     }),
 };
 

@@ -63,6 +63,22 @@ class TaskAttachment(BaseModel):
     kind: Literal["image", "video", "audio", "file"] = "file"
 
 
+class GoogleOAuthUrlRequest(BaseModel):
+    redirect_uri: str = Field(..., min_length=1)
+    state: str = Field(..., min_length=1, max_length=256)
+    code_challenge: str = Field(..., min_length=1, max_length=256)
+
+
+class GoogleOAuthExchangeRequest(BaseModel):
+    code: str = Field(..., min_length=1)
+    redirect_uri: str = Field(..., min_length=1)
+    code_verifier: str = Field(..., min_length=1, max_length=256)
+
+
+class GoogleOAuthRefreshRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=1)
+
+
 class RunTaskRequest(BaseModel):
     """Request payload to start an autonomous agent task."""
 
@@ -73,6 +89,7 @@ class RunTaskRequest(BaseModel):
     recent_history: List[Dict[str, str]] = Field(default_factory=list)
     last_image_prompt: str = Field(default="")
     attachments: List[TaskAttachment] = Field(default_factory=list)
+    google_access_token: str = Field(default="")
     max_steps: Optional[int] = Field(default=None, ge=1, le=100)
 
 

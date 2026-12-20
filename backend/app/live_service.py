@@ -17,6 +17,11 @@ from google import genai
 from google.genai import types
 
 from .config import get_settings
+from .google_mcp_service import (
+    GOOGLE_TOOL_NAMES,
+    execute_google_tool,
+    get_google_function_declarations,
+)
 
 if TYPE_CHECKING:
     from .agent_service import AgentService
@@ -50,10 +55,11 @@ async def handle_gemini_live_ws(
     safe_name = (assistant_name or "Scout").strip()[:24] or "Scout"
     safe_voice = voice if voice in ALLOWED_VOICES else "Aoede"
 
-    # Wait briefly for an optional {"type": "init", "memory": [...], "history": [...], "voice_owner_name": "..."} packet from the PWA
+    # Wait briefly for an optional {"type": "init", "memory": [...], "history": [...], "voice_owner_name": "...", "google_access_token": "..."} packet from the PWA
     memory_items: List[str] = []
     chat_history: List[dict] = []
     voice_owner_name = ""
+    google_access_token = ""
     try:
         raw_init = await asyncio.wait_for(websocket.receive(), timeout=0.6)
         if raw_init.get("type") == "websocket.disconnect":
@@ -74,6 +80,8 @@ async def handle_gemini_live_ws(
                     safe_name = parsed["name"].strip()[:24]
                 if isinstance(parsed.get("voice_owner_name"), str) and parsed["voice_owner_name"].strip():
                     voice_owner_name = parsed["voice_owner_name"].strip()[:28]
+                if isinstance(parsed.get("google_access_token"), str) and parsed["google_access_token"].strip():
+                    google_access_token = parsed["google_access_token"].strip()
     except asyncio.TimeoutError:
         pass
     except Exception:
@@ -110,28 +118,36 @@ async def handle_gemini_live_ws(
                 + "\n".join(lines)
             )
 
-    web_tool = types.Tool(
-        function_declarations=[
-            types.FunctionDeclaration(
-                name="buscar_en_la_web",
-                description=(
-                    "Usa el navegador autónomo para buscar información actualizada en Internet, "
-                    "comparar precios, vuelos, noticias o consultar páginas web reales. "
-                    "Úsala siempre que el usuario pida buscar algo en la web o datos actuales."
-                ),
-                parameters=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={
-                        "tarea": types.Schema(
-                            type=types.Type.STRING,
-                            description="Descripción clara y completa de lo que debe buscar en la web.",
-                        )
-                    },
-                    required=["tarea"],
-                ),
-            )
-        ]
-    )
+    tool_declarations = [
+        types.FunctionDeclaration(
+            name="buscar_en_la_web",
+            description=(
+                "Usa el navegador autónomo para buscar información actualizada en Internet, "
+                "comparar precios, vuelos, noticias o consultar páginas web reales. "
+                "Úsala siempre que el usuario pida buscar algo en la web o datos actuales."
+            ),
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "tarea": types.Schema(
+                        type=types.Type.STRING,
+                        description="Descripción clara y completa de lo que debe buscar en la web.",
+                    )
+                },
+                required=["tarea"],
+            ),
+        )
+    ]
+    google_block = ""
+    if google_access_token:
+        tool_declarations.extend(get_google_function_declarations())
+        google_block = (
+            "\n\nTienes acceso a las cuentas de Google del usuario (Gmail, Google Calendar y Google Drive). "
+            "Cuando pregunte por sus correos, agenda, reuniones o archivos de Drive, usa las herramientas correspondientes "
+            "y resúmeselo de viva voz de forma breve."
+        )
+
+    web_tool = types.Tool(function_declarations=tool_declarations)
 
     client = genai.Client(api_key=cfg.gemini_api_key.strip())
     live_config = types.LiveConnectConfig(
@@ -156,6 +172,7 @@ async def handle_gemini_live_ws(
                         "se mostrará automáticamente en el chat). "
                         "No uses markdown, emojis ni símbolos al hablar."
                         + speaker_block
+                        + google_block
                         + memory_block
                         + history_block
                     )
@@ -188,6 +205,22 @@ async def handle_gemini_live_ws(
             )
 
             async def handle_tool_call(call_id: str, fn_name: str, args: dict) -> None:
+                if fn_name in GOOGLE_TOOL_NAMES:
+                    result_obj = await execute_google_tool(
+                        access_token=google_access_token,
+                        name=fn_name,
+                        args=args if isinstance(args, dict) else {},
+                    )
+                    if not stop_event.is_set():
+                        await session.send_tool_response(
+                            function_responses=types.FunctionResponse(
+                                id=call_id,
+                                name=fn_name,
+                                response=result_obj,
+                            )
+                        )
+                    return
+
                 if fn_name != "buscar_en_la_web":
                     await session.send_tool_response(
                         function_responses=types.FunctionResponse(

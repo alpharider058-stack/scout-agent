@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     gemini_live_model: str = Field(default="gemini-4-live", alias="GEMINI_LIVE_MODEL")
 
+    # Per-user Google OAuth (Gmail / Calendar / Drive MCP — tokens stored ONLY on client device)
+    google_oauth_client_id: str = Field(default="", alias="GOOGLE_OAUTH_CLIENT_ID")
+    google_oauth_client_secret: str = Field(default="", alias="GOOGLE_OAUTH_CLIENT_SECRET")
+    google_oauth_redirect_uri: str = Field(default="", alias="GOOGLE_OAUTH_REDIRECT_URI")
+
     # NVIDIA Image Generation (FLUX.3 Image Klein)
     nvidia_image_api_key: str = Field(default="", alias="NVIDIA_IMAGE_API_KEY")
     nvidia_image_model: str = Field(
@@ -150,6 +155,10 @@ class Settings(BaseSettings):
     def gemini_key_configured(self) -> bool:
         key = self.gemini_api_key.strip()
         return bool(key) and not key.startswith("YOUR_")
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(self.google_oauth_client_id.strip() and self.google_oauth_client_secret.strip())
 
     @property
     def effective_image_api_key(self) -> str:

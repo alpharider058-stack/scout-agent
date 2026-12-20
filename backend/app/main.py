@@ -16,11 +16,19 @@ from langchain_openai import ChatOpenAI
 
 from .agent_service import AgentService
 from .config import get_settings, reload_settings
+from .google_mcp_service import (
+    build_google_auth_url,
+    exchange_google_code,
+    refresh_google_access_token,
+)
 from .live_service import handle_gemini_live_ws
 from .mcp_service import MCPService
 from .models import (
     AgentEvent,
     CallSummaryRequest,
+    GoogleOAuthExchangeRequest,
+    GoogleOAuthRefreshRequest,
+    GoogleOAuthUrlRequest,
     MemoryExtractRequest,
     RunTaskRequest,
     SystemStatusResponse,
@@ -149,6 +157,7 @@ async def run_agent(request: RunTaskRequest):
             recent_history=request.recent_history,
             last_image_prompt=request.last_image_prompt,
             attachments=[a.model_dump() for a in request.attachments],
+            google_access_token=request.google_access_token,
             max_steps=request.max_steps,
         )
     except ValueError as exc:
@@ -245,6 +254,72 @@ async def stop_agent():
 @app.post("/api/agent/clear")
 async def clear_session():
     return await agent_service.clear_session()
+
+
+# --- Stateless per-user Google Workspace OAuth (zero server token storage) ---
+
+@app.get("/api/oauth/google/status")
+async def google_oauth_status():
+    cfg = get_settings()
+    return {"configured": cfg.google_oauth_configured}
+
+
+@app.post("/api/oauth/google/url")
+async def google_oauth_url(request: GoogleOAuthUrlRequest):
+    cfg = get_settings()
+    if not cfg.google_oauth_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="Faltan GOOGLE_OAUTH_CLIENT_ID y GOOGLE_OAUTH_CLIENT_SECRET en el servidor.",
+        )
+    redirect_uri = (cfg.google_oauth_redirect_uri or request.redirect_uri).strip()
+    url = build_google_auth_url(
+        client_id=cfg.google_oauth_client_id.strip(),
+        redirect_uri=redirect_uri,
+        state=request.state,
+        code_challenge=request.code_challenge,
+    )
+    return {"url": url, "redirect_uri": redirect_uri}
+
+
+@app.post("/api/oauth/google/exchange")
+async def google_oauth_exchange(request: GoogleOAuthExchangeRequest):
+    cfg = get_settings()
+    if not cfg.google_oauth_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="Faltan GOOGLE_OAUTH_CLIENT_ID y GOOGLE_OAUTH_CLIENT_SECRET en el servidor.",
+        )
+    redirect_uri = (cfg.google_oauth_redirect_uri or request.redirect_uri).strip()
+    try:
+        tokens = await exchange_google_code(
+            client_id=cfg.google_oauth_client_id.strip(),
+            client_secret=cfg.google_oauth_client_secret.strip(),
+            code=request.code,
+            redirect_uri=redirect_uri,
+            code_verifier=request.code_verifier,
+        )
+        return tokens
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/oauth/google/refresh")
+async def google_oauth_refresh(request: GoogleOAuthRefreshRequest):
+    cfg = get_settings()
+    if not cfg.google_oauth_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="Faltan GOOGLE_OAUTH_CLIENT_ID y GOOGLE_OAUTH_CLIENT_SECRET en el servidor.",
+        )
+    try:
+        return await refresh_google_access_token(
+            client_id=cfg.google_oauth_client_id.strip(),
+            client_secret=cfg.google_oauth_client_secret.strip(),
+            refresh_token=request.refresh_token,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
 
 
 # --- Skills ---

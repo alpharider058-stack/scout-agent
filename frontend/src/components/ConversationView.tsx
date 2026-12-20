@@ -94,6 +94,9 @@ function resolveWorkingState(
     if (t.includes('creando imagen')) {
       return { label: 'Creando imagen…', mood: 'thinking' };
     }
+    if (t.includes('consultando google')) {
+      return { label: 'Consultando Google…', mood: 'searching' };
+    }
     if (t.includes('analizando archivo')) {
       return { label: 'Analizando archivo…', mood: 'thinking' };
     }

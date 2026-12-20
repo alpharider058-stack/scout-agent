@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Bell, LogOut, Mic, Palette, Plug, RefreshCw, Smartphone, Trash2, User, Volume2 } from 'lucide-react';
+import { Bell, Calendar, HardDrive, LogOut, Mail, Mic, Palette, Plug, RefreshCw, Smartphone, Trash2, User, Volume2 } from 'lucide-react';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { SystemStatus } from '../types';
 import { AgentAvatar } from './AgentAvatar';
@@ -17,6 +17,12 @@ interface SettingsViewProps {
   pushEnabled: boolean;
   pushBusy: boolean;
   pushError: string | null;
+  googleEmail?: string | null;
+  googleConfigured: boolean;
+  googleBusy: boolean;
+  googleError: string | null;
+  onConnectGoogle: () => void;
+  onDisconnectGoogle: () => void;
   onToggleSounds: () => void;
   onTogglePush: () => void;
   onResetVoiceProfile: () => void;
@@ -57,6 +63,12 @@ export function SettingsView({
   pushEnabled,
   pushBusy,
   pushError,
+  googleEmail = null,
+  googleConfigured,
+  googleBusy,
+  googleError,
+  onConnectGoogle,
+  onDisconnectGoogle,
   onToggleSounds,
   onTogglePush,
   onResetVoiceProfile,
@@ -213,6 +225,60 @@ export function SettingsView({
               <p className="text-[12px] text-[#FF453A] pl-12">{pushError}</p>
             )}
           </div>
+        </section>
+
+        {/* Connected Accounts (Per-User OAuth MCP: Google Gmail · Calendar · Drive) */}
+        <section className="rounded-[24px] msg-surface p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[14.5px] font-semibold text-apple-label">
+                Google Workspace
+              </h2>
+              <p className="text-[12.5px] text-apple-secondary truncate">
+                {googleEmail
+                  ? `Conectado como ${googleEmail}`
+                  : googleConfigured
+                    ? 'Gmail, Calendar y Drive · solo en tu dispositivo'
+                    : 'Configura GOOGLE_OAUTH_CLIENT_ID y SECRET en el servidor'}
+              </p>
+            </div>
+            {googleEmail ? (
+              <JellyButton
+                onClick={onDisconnectGoogle}
+                intensity="subtle"
+                className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-[#FF453A] shrink-0"
+              >
+                Desconectar
+              </JellyButton>
+            ) : (
+              <JellyButton
+                onClick={onConnectGoogle}
+                disabled={googleBusy || !googleConfigured}
+                intensity="bouncy"
+                className="apple-focus h-8 px-3.5 rounded-full bg-white text-black text-[12px] font-semibold shrink-0 disabled:opacity-40"
+              >
+                {googleBusy ? 'Abriendo…' : 'Conectar'}
+              </JellyButton>
+            )}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] text-[11.5px] text-white/80">
+              <Mail className="w-3.5 h-3.5" />
+              Gmail
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] text-[11.5px] text-white/80">
+              <Calendar className="w-3.5 h-3.5" />
+              Calendar
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] text-[11.5px] text-white/80">
+              <HardDrive className="w-3.5 h-3.5" />
+              Drive
+            </span>
+            {googleEmail && <StatusPill ok label="Activo" />}
+          </div>
+          {googleError && (
+            <p className="text-[12px] text-[#FF453A]">{googleError}</p>
+          )}
         </section>
 
         {/* Device-local Private Memory (zero PC/server storage) */}
