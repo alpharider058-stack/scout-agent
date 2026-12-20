@@ -6,6 +6,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { CharacterCustomizer } from './components/CharacterCustomizer';
 import { CommandBar } from './components/CommandBar';
 import { ConversationView } from './components/ConversationView';
+import { ImageGenerationBackdrop } from './components/ImageGenerationCard';
 import { LiveCallOverlay } from './components/LiveCallOverlay';
 import { SettingsView } from './components/SettingsView';
 import { type AppSection, TopBar } from './components/TopBar';
@@ -286,6 +287,21 @@ function AuthenticatedWorkspace({
     onLogout();
   }, [onLogout]);
 
+  const isGeneratingImage = useMemo(() => {
+    if (section !== 'chat') return false;
+    if (socket.status !== 'running' && socket.status !== 'stopping') return false;
+    for (let i = combinedEvents.length - 1; i >= 0; i--) {
+      const evt = combinedEvents[i];
+      if (evt.kind === 'final' || evt.kind === 'error' || evt.kind === 'user') return false;
+      if (evt.kind === 'thought') {
+        const t = evt.title.toLowerCase();
+        if (t.includes('creando imagen') || t.includes('editando imagen')) return true;
+        return false;
+      }
+    }
+    return false;
+  }, [section, socket.status, combinedEvents]);
+
   return (
     <div
       style={
@@ -307,6 +323,9 @@ function AuthenticatedWorkspace({
         <div className="ambient-orb ambient-orb-2" />
         <div className="ambient-orb ambient-orb-3" />
       </div>
+
+      {/* Image generation ambient top glow (Blue -> Green -> Amber -> Violet) */}
+      <ImageGenerationBackdrop active={isGeneratingImage} />
 
       {/* Floating header: Settings/Back (left) · Mini+Name (center) · Call (right) */}
       <TopBar

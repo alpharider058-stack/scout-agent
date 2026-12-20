@@ -6,6 +6,7 @@ import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { AgentEvent, AgentStatus } from '../types';
 import { AgentAvatar, type AvatarMood } from './AgentAvatar';
 import { CleanMarkdown, stripRawSymbols } from './CleanMarkdown';
+import { GeneratedImageReveal, ImageGenerationCanvas } from './ImageGenerationCard';
 
 interface ConversationTurn {
   id: string;
@@ -108,10 +109,20 @@ function TurnItem({
   onOpenImage: (src: string) => void;
 }) {
   const workingState = resolveWorkingState(turn, isLatest, globalStatus);
+  const isGeneratingImage =
+    workingState?.label === 'Creando imagen…' || workingState?.label === 'Editando imagen…';
   const generatedImage =
     typeof turn.finalEvent?.payload?.image === 'string'
       ? (turn.finalEvent.payload.image as string)
       : null;
+
+  // Track whether this turn transitioned live from generating -> image ready
+  // so history items loaded on startup stay crisp without replaying the reveal.
+  const wasGeneratingRef = useRef(false);
+  if (isGeneratingImage) {
+    wasGeneratingRef.current = true;
+  }
+  const shouldAnimateReveal = Boolean(generatedImage && wasGeneratingRef.current);
 
   return (
     <motion.div
@@ -155,30 +166,31 @@ function TurnItem({
         )}
       </AnimatePresence>
 
+      {/* Live image generation placeholder canvas (diagonal halftone wave) */}
+      <AnimatePresence initial={false}>
+        {isGeneratingImage && !generatedImage && (
+          <ImageGenerationCanvas key="img-gen-canvas" />
+        )}
+      </AnimatePresence>
+
       {/* Final Answer Card (text/tables and/or generated image) */}
       {turn.finalEvent && (
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={generatedImage ? { opacity: 1 } : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: 'spring', stiffness: 360, damping: 30 }}
           className="w-full"
         >
           {generatedImage ? (
-            <div className="msg-surface rounded-[24px] p-2.5 sm:p-3 inline-block max-w-full sm:max-w-[78%]">
-              <button
-                type="button"
+            <div className="space-y-2.5 max-w-full">
+              <GeneratedImageReveal
+                src={generatedImage}
+                alt={turn.userText}
+                animateReveal={shouldAnimateReveal}
                 onClick={() => onOpenImage(generatedImage)}
-                className="apple-focus block overflow-hidden rounded-[18px] bg-black cursor-zoom-in"
-                aria-label="Ampliar imagen"
-              >
-                <img
-                  src={generatedImage}
-                  alt={turn.userText}
-                  className="w-full h-auto max-h-[420px] object-contain block"
-                />
-              </button>
+              />
               {turn.finalEvent.detail && (
-                <p className="px-2 pt-2.5 pb-1 text-[13.5px] text-white/85">
+                <p className="px-1 text-[13.5px] text-white/75">
                   {turn.finalEvent.detail}
                 </p>
               )}

@@ -494,3 +494,71 @@ body {
     #000 100%
   );
 }
+
+/* Image generation ambient top glow (Blue -> Green -> Amber/Olive -> Violet) */
+.img-gen-glow {
+  position: absolute;
+  inset: -12% -18% 0 -18%;
+  filter: blur(54px);
+  will-change: opacity, transform;
+  opacity: 0;
+}
+
+.img-gen-glow-blue {
+  background:
+    radial-gradient(65% 70% at 32% 0%, rgba(36, 98, 224, 0.68) 0%, rgba(28, 78, 198, 0.28) 52%, transparent 82%),
+    radial-gradient(55% 65% at 78% 8%, rgba(56, 130, 246, 0.5) 0%, transparent 75%);
+  animation: imgGenBlue 14s ease-in-out infinite;
+}
+
+.img-gen-glow-green {
+  background:
+    radial-gradient(65% 72% at 62% 0%, rgba(22, 163, 74, 0.62) 0%, rgba(16, 128, 62, 0.28) 54%, transparent 82%),
+    radial-gradient(55% 65% at 22% 10%, rgba(15, 148, 110, 0.45) 0%, transparent 75%);
+  animation: imgGenGreen 14s ease-in-out infinite;
+}
+
+.img-gen-glow-amber {
+  background:
+    radial-gradient(65% 72% at 45% 0%, rgba(168, 148, 24, 0.58) 0%, rgba(132, 116, 18, 0.25) 54%, transparent 82%),
+    radial-gradient(55% 62% at 80% 10%, rgba(192, 108, 24, 0.42) 0%, transparent 76%);
+  animation: imgGenAmber 14s ease-in-out infinite;
+}
+
+.img-gen-glow-violet {
+  background:
+    radial-gradient(65% 72% at 68% 0%, rgba(147, 51, 204, 0.62) 0%, rgba(126, 34, 152, 0.28) 54%, transparent 82%),
+    radial-gradient(55% 62% at 24% 8%, rgba(67, 86, 226, 0.48) 0%, transparent 75%);
+  animation: imgGenViolet 14s ease-in-out infinite;
+}
+
+@keyframes imgGenBlue {
+  0%, 16% { opacity: 1; transform: scale(1); }
+  30%, 74% { opacity: 0; transform: scale(1.04); }
+  90%, 100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes imgGenGreen {
+  0%, 12% { opacity: 0; transform: scale(1.04); }
+  25%, 42% { opacity: 1; transform: scale(1); }
+  58%, 100% { opacity: 0; transform: scale(1.04); }
+}
+
+@keyframes imgGenAmber {
+  0%, 36% { opacity: 0; transform: scale(1.04); }
+  50%, 64% { opacity: 1; transform: scale(1); }
+  78%, 100% { opacity: 0; transform: scale(1.04); }
+}
+
+@keyframes imgGenViolet {
+  0%, 58% { opacity: 0; transform: scale(1.04); }
+  72%, 86% { opacity: 1; transform: scale(1); }
+  98%, 100% { opacity: 0; transform: scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .img-gen-glow-blue { opacity: 0.7; animation: none; }
+  .img-gen-glow-green,
+  .img-gen-glow-amber,
+  .img-gen-glow-violet { display: none; }
+}
