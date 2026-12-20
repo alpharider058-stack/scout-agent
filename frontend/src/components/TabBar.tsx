@@ -14,7 +14,7 @@ export function TabBar({ active, hasWarning = false, onChange }: TabBarProps) {
     <nav
       aria-label="Secciones"
       style={{
-        paddingBottom: '4px',
+        paddingBottom: '8px',
       }}
       className="relative z-30 flex items-center justify-center pt-0.5 shrink-0"
     >
