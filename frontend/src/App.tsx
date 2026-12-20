@@ -236,10 +236,17 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div
-        style={{
-          top: viewport.offsetTop,
-          height: viewport.height !== null ? `${viewport.height}px` : '100%',
-        }}
+        style={
+          viewport.keyboardOpen && viewport.height !== null
+            ? {
+                top: viewport.offsetTop,
+                height: `${viewport.height}px`,
+              }
+            : {
+                top: 0,
+                bottom: 0,
+              }
+        }
         className="fixed left-0 right-0 w-full overflow-hidden flex flex-col bg-apple-canvas text-apple-label"
       >
         {/* Ambient Field (hidden automatically in pure black dark mode) */}
