@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type VoiceProfile,
+  estimatePitchHz,
+  extractSpectralBands,
+  scoreVoiceMatch,
+} from '../utils/voiceprint';
 import type { CharacterVoice } from './useCharacterConfig';
 
 export type CallState = 'idle' | 'connecting' | 'connected' | 'speaking' | 'error';
@@ -19,6 +25,7 @@ interface UseGeminiLiveCallOptions {
   voice: CharacterVoice;
   memories: string[];
   chatHistory: ChatHistoryItem[];
+  voiceProfile?: VoiceProfile | null;
   onWebResult?: (task: string, resultMarkdown: string) => void;
 }
 
@@ -92,6 +99,7 @@ export function useGeminiLiveCall({
   voice,
   memories,
   chatHistory,
+  voiceProfile = null,
   onWebResult,
 }: UseGeminiLiveCallOptions) {
   const [callState, setCallState] = useState<CallState>('idle');
@@ -105,6 +113,7 @@ export function useGeminiLiveCall({
   const [audioLevel, setAudioLevel] = useState(0);
   const [voiceSource, setVoiceSource] = useState<'none' | 'user' | 'model'>('none');
   const [durationSeconds, setDurationSeconds] = useState(0);
+  const [speakerMatched, setSpeakerMatched] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -129,6 +138,8 @@ export function useGeminiLiveCall({
   const transcriptRef = useRef<TranscriptLine[]>([]);
   const memoriesRef = useRef<string[]>(memories);
   const chatHistoryRef = useRef<ChatHistoryItem[]>(chatHistory);
+  const voiceProfileRef = useRef<VoiceProfile | null>(voiceProfile);
+  const speakerMatchedRef = useRef<boolean | null>(null);
   const onWebResultRef = useRef(onWebResult);
 
   useEffect(() => {
@@ -138,6 +149,10 @@ export function useGeminiLiveCall({
   useEffect(() => {
     chatHistoryRef.current = chatHistory;
   }, [chatHistory]);
+
+  useEffect(() => {
+    voiceProfileRef.current = voiceProfile;
+  }, [voiceProfile]);
 
   useEffect(() => {
     onWebResultRef.current = onWebResult;
@@ -259,13 +274,22 @@ export function useGeminiLiveCall({
     smoothedLevelRef.current = 0;
     setAudioLevel(0);
     setVoiceSource('none');
+    setSpeakerMatched(false);
+    speakerMatchedRef.current = null;
   }, []);
 
   const startMeterLoop = useCallback(() => {
     stopMeterLoop();
     const inBuf = new Uint8Array(new ArrayBuffer(256));
     const outBuf = new Uint8Array(new ArrayBuffer(256));
+    const spkFreq = new Uint8Array(new ArrayBuffer(512));
+    const spkTime = new Float32Array(new ArrayBuffer(1024 * 4));
     let lastEmit = 0;
+    let lastVoiceCheck = 0;
+    let bandAccum: number[] = [];
+    let bandFrames = 0;
+    let pitchSamples: number[] = [];
+    let lastScoreAvg: number | null = null;
 
     const tick = (now: number) => {
       const outRaw = speakerOnRef.current ? analyserRms(outputAnalyserRef.current, outBuf) : 0;
@@ -285,6 +309,61 @@ export function useGeminiLiveCall({
           setVoiceSource('user');
         } else {
           setVoiceSource('none');
+        }
+      }
+
+      // Real-time local speaker verification against the enrolled voiceprint
+      const profile = voiceProfileRef.current;
+      const inAnalyser = inputAnalyserRef.current;
+      const capCtx = captureCtxRef.current;
+      if (
+        profile &&
+        inAnalyser &&
+        capCtx &&
+        !mutedRef.current &&
+        inRaw > 0.055 &&
+        outRaw < 0.04 &&
+        now - lastVoiceCheck >= 110
+      ) {
+        lastVoiceCheck = now;
+        inAnalyser.getByteFrequencyData(spkFreq);
+        inAnalyser.getFloatTimeDomainData(spkTime);
+        const frameBands = extractSpectralBands(spkFreq, capCtx.sampleRate, inAnalyser.fftSize);
+        if (bandAccum.length !== frameBands.length) {
+          bandAccum = new Array<number>(frameBands.length).fill(0);
+        }
+        for (let i = 0; i < frameBands.length; i++) bandAccum[i] += frameBands[i];
+        bandFrames += 1;
+        const p = estimatePitchHz(spkTime, capCtx.sampleRate);
+        if (p !== null) pitchSamples.push(p);
+
+        if (bandFrames >= 5) {
+          const avgBands = bandAccum.map((v) => v / bandFrames);
+          const avgPitch =
+            pitchSamples.length > 0
+              ? pitchSamples.reduce((a, b) => a + b, 0) / pitchSamples.length
+              : null;
+          const score = scoreVoiceMatch(profile, avgBands, avgPitch);
+          lastScoreAvg = lastScoreAvg === null ? score : lastScoreAvg * 0.55 + score * 0.45;
+          bandAccum = [];
+          bandFrames = 0;
+          pitchSamples = [];
+
+          const isMatch = lastScoreAvg >= 0.72;
+          if (speakerMatchedRef.current !== isMatch) {
+            speakerMatchedRef.current = isMatch;
+            setSpeakerMatched(isMatch);
+            const ws = wsRef.current;
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  type: 'speaker',
+                  name: profile.name,
+                  matched: isMatch,
+                })
+              );
+            }
+          }
         }
       }
 
@@ -421,7 +500,10 @@ export function useGeminiLiveCall({
     }
   }, []);
 
-  const startCall = useCallback(async () => {
+  const startCall = useCallback(async (overrideProfile?: VoiceProfile | null) => {
+    if (overrideProfile !== undefined) {
+      voiceProfileRef.current = overrideProfile;
+    }
     cleanup();
     transcriptRef.current = [];
     setError(null);
@@ -520,12 +602,13 @@ export function useGeminiLiveCall({
       };
 
       ws.onopen = () => {
-        // Send device-local memories & recent chat history ephemerally (zero server persistence)
+        // Send device-local memories, recent chat history & enrolled owner name ephemerally
         ws.send(
           JSON.stringify({
             type: 'init',
             name: assistantName || 'Scout',
             voice,
+            voice_owner_name: voiceProfileRef.current?.name || '',
             memory: memoriesRef.current,
             history: chatHistoryRef.current.slice(-20),
           })
@@ -535,8 +618,8 @@ export function useGeminiLiveCall({
         captureCtxRef.current = captureCtx;
         const source = captureCtx.createMediaStreamSource(stream);
         const inAnalyser = captureCtx.createAnalyser();
-        inAnalyser.fftSize = 256;
-        inAnalyser.smoothingTimeConstant = 0.85;
+        inAnalyser.fftSize = 1024;
+        inAnalyser.smoothingTimeConstant = 0.72;
         inputAnalyserRef.current = inAnalyser;
 
         const processor = captureCtx.createScriptProcessor(2048, 1, 1);
@@ -612,6 +695,7 @@ export function useGeminiLiveCall({
     audioLevel,
     voiceSource,
     durationSeconds,
+    speakerMatched,
     startCall,
     endCall,
     toggleMute,

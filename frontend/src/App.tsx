@@ -10,6 +10,7 @@ import { ImageGenerationBackdrop } from './components/ImageGenerationCard';
 import { LiveCallOverlay } from './components/LiveCallOverlay';
 import { SettingsView } from './components/SettingsView';
 import { type AppSection, TopBar } from './components/TopBar';
+import { VoiceEnrollmentOverlay } from './components/VoiceEnrollmentOverlay';
 import { useAgentSocket } from './hooks/useAgentSocket';
 import { type AuthUser, useAuth } from './hooks/useAuth';
 import { useCharacterConfig } from './hooks/useCharacterConfig';
@@ -20,8 +21,10 @@ import { usePushNotifications } from './hooks/usePushNotifications';
 import { useSoundEffects } from './hooks/useSoundEffects';
 import { useTheme } from './hooks/useTheme';
 import { useVisualViewport } from './hooks/useVisualViewport';
+import { useVoiceProfile } from './hooks/useVoiceProfile';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { ChatAttachment, SystemStatus } from './types';
+import type { VoiceProfile } from './utils/voiceprint';
 
 function getTimeGreeting(name: string): { title: string; subtitle: string } {
   const hour = new Date().getHours();
@@ -68,6 +71,7 @@ function AuthenticatedWorkspace({
   const viewport = useVisualViewport();
   const sounds = useSoundEffects(user.id);
   const push = usePushNotifications();
+  const { voiceProfile, saveVoiceProfile, clearVoiceProfile } = useVoiceProfile(user.id);
 
   const [section, setSection] = useState<AppSection>('chat');
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
@@ -81,6 +85,7 @@ function AuthenticatedWorkspace({
 
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
+  const [enrollOpen, setEnrollOpen] = useState(false);
   const [reloadingMcp, setReloadingMcp] = useState(false);
 
   // Keep screen awake automatically during live voice calls
@@ -140,6 +145,7 @@ function AuthenticatedWorkspace({
     voice: character.voice,
     memories,
     chatHistory: compactHistory,
+    voiceProfile,
     onWebResult: handleWebResult,
   });
 
@@ -250,10 +256,28 @@ function AuthenticatedWorkspace({
   }, [refreshStatus]);
 
   const handleStartCall = useCallback(() => {
+    if (!voiceProfile) {
+      setEnrollOpen(true);
+      return;
+    }
     sounds.playCallStart();
     setCallOpen(true);
     liveCall.startCall();
-  }, [liveCall, sounds]);
+  }, [voiceProfile, liveCall, sounds]);
+
+  const handleVoiceEnrollmentComplete = useCallback(
+    (profile: VoiceProfile) => {
+      saveVoiceProfile(profile);
+      setEnrollOpen(false);
+      sounds.playCallStart();
+      setCallOpen(true);
+      // Small delay so LiveCallOverlay mounts cleanly after enrollment saves
+      window.setTimeout(() => {
+        liveCall.startCall(profile);
+      }, 60);
+    },
+    [saveVoiceProfile, liveCall, sounds]
+  );
 
   const handleEndCall = useCallback(() => {
     sounds.playCallEnd();
@@ -367,16 +391,19 @@ function AuthenticatedWorkspace({
                 memoryCount={memories.length}
                 reloadingMcp={reloadingMcp}
                 soundsEnabled={sounds.soundsEnabled}
+                voiceProfileName={voiceProfile?.name ?? null}
                 pushSupported={push.pushSupported}
                 pushEnabled={push.pushEnabled}
                 pushBusy={push.pushBusy}
                 pushError={push.pushError}
                 onToggleSounds={sounds.toggleSounds}
                 onTogglePush={push.togglePush}
+                onResetVoiceProfile={clearVoiceProfile}
                 onReloadMcp={handleReloadMcp}
                 onClearMemory={() => {
                   clearMemories();
                   clearHistory();
+                  clearVoiceProfile();
                 }}
                 onLogout={handleLogout}
                 onOpenCustomizer={() => setCustomizerOpen(true)}
@@ -482,6 +509,14 @@ function AuthenticatedWorkspace({
         onClose={() => setCustomizerOpen(false)}
       />
 
+      <VoiceEnrollmentOverlay
+        open={enrollOpen}
+        character={character}
+        initialName={voiceProfile?.name ?? ''}
+        onComplete={handleVoiceEnrollmentComplete}
+        onClose={() => setEnrollOpen(false)}
+      />
+
       <LiveCallOverlay
         open={callOpen}
         character={character}
@@ -495,6 +530,8 @@ function AuthenticatedWorkspace({
         audioLevel={liveCall.audioLevel}
         voiceSource={liveCall.voiceSource}
         durationSeconds={liveCall.durationSeconds}
+        speakerName={voiceProfile?.name ?? null}
+        speakerMatched={liveCall.speakerMatched}
         onToggleSpeaker={liveCall.toggleSpeaker}
         onToggleMute={liveCall.toggleMute}
         onToggleCamera={liveCall.toggleCamera}

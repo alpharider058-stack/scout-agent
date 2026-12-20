@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Bell, LogOut, Palette, Plug, RefreshCw, Smartphone, Trash2, User, Volume2 } from 'lucide-react';
+import { Bell, LogOut, Mic, Palette, Plug, RefreshCw, Smartphone, Trash2, User, Volume2 } from 'lucide-react';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { SystemStatus } from '../types';
 import { AgentAvatar } from './AgentAvatar';
@@ -12,12 +12,14 @@ interface SettingsViewProps {
   memoryCount: number;
   reloadingMcp: boolean;
   soundsEnabled: boolean;
+  voiceProfileName?: string | null;
   pushSupported: boolean;
   pushEnabled: boolean;
   pushBusy: boolean;
   pushError: string | null;
   onToggleSounds: () => void;
   onTogglePush: () => void;
+  onResetVoiceProfile: () => void;
   onReloadMcp: () => void;
   onClearMemory: () => void;
   onLogout: () => void;
@@ -50,12 +52,14 @@ export function SettingsView({
   memoryCount,
   reloadingMcp,
   soundsEnabled,
+  voiceProfileName = null,
   pushSupported,
   pushEnabled,
   pushBusy,
   pushError,
   onToggleSounds,
   onTogglePush,
+  onResetVoiceProfile,
   onReloadMcp,
   onClearMemory,
   onLogout,
@@ -134,6 +138,36 @@ export function SettingsView({
                 }`}
               />
             </button>
+          </div>
+
+          <div className="border-t border-apple-hairline" />
+
+          {/* Reconocimiento de voz */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-[12px] bg-[#30D158]/[0.14] text-[#30D158] flex items-center justify-center">
+                <Mic className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-[14.5px] font-semibold text-apple-label">
+                  Reconocimiento de voz
+                </h2>
+                <p className="text-[12.5px] text-apple-secondary">
+                  {voiceProfileName
+                    ? `Voz registrada como ${voiceProfileName}`
+                    : 'Se pedirá al iniciar la próxima llamada'}
+                </p>
+              </div>
+            </div>
+            {voiceProfileName && (
+              <JellyButton
+                onClick={onResetVoiceProfile}
+                intensity="subtle"
+                className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-label shrink-0"
+              >
+                Repetir
+              </JellyButton>
+            )}
           </div>
 
           <div className="border-t border-apple-hairline" />

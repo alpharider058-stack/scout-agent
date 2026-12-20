@@ -29,6 +29,8 @@ interface LiveCallOverlayProps {
   audioLevel: number;
   voiceSource: 'none' | 'user' | 'model';
   durationSeconds: number;
+  speakerName?: string | null;
+  speakerMatched?: boolean;
   onToggleSpeaker: () => void;
   onToggleMute: () => void;
   onToggleCamera: () => void;
@@ -55,6 +57,8 @@ export function LiveCallOverlay({
   audioLevel,
   voiceSource,
   durationSeconds,
+  speakerName = null,
+  speakerMatched = false,
   onToggleSpeaker,
   onToggleMute,
   onToggleCamera,
@@ -159,6 +163,20 @@ export function LiveCallOverlay({
                 </motion.p>
               </AnimatePresence>
             </div>
+            <AnimatePresence>
+              {speakerMatched && speakerName && (
+                <motion.span
+                  initial={{ opacity: 0, y: -3, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -3, scale: 0.94 }}
+                  transition={{ duration: 0.22 }}
+                  className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#30D158]/15 text-[#30D158] text-[11.5px] font-medium"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#30D158]" />
+                  <span>{speakerName}</span>
+                </motion.span>
+              )}
+            </AnimatePresence>
           </motion.div>
 
           {/* Center Unified Voice-Reactive Companion */}

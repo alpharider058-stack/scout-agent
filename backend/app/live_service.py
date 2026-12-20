@@ -50,9 +50,10 @@ async def handle_gemini_live_ws(
     safe_name = (assistant_name or "Scout").strip()[:24] or "Scout"
     safe_voice = voice if voice in ALLOWED_VOICES else "Aoede"
 
-    # Wait briefly for an optional {"type": "init", "memory": [...], "history": [...]} packet from the PWA
+    # Wait briefly for an optional {"type": "init", "memory": [...], "history": [...], "voice_owner_name": "..."} packet from the PWA
     memory_items: List[str] = []
     chat_history: List[dict] = []
+    voice_owner_name = ""
     try:
         raw_init = await asyncio.wait_for(websocket.receive(), timeout=0.6)
         if raw_init.get("type") == "websocket.disconnect":
@@ -71,10 +72,20 @@ async def handle_gemini_live_ws(
                     safe_voice = parsed["voice"]
                 if isinstance(parsed.get("name"), str) and parsed["name"].strip():
                     safe_name = parsed["name"].strip()[:24]
+                if isinstance(parsed.get("voice_owner_name"), str) and parsed["voice_owner_name"].strip():
+                    voice_owner_name = parsed["voice_owner_name"].strip()[:28]
     except asyncio.TimeoutError:
         pass
     except Exception:
         pass
+
+    speaker_block = ""
+    if voice_owner_name:
+        speaker_block = (
+            f"\n\nReconocimiento de voz activo: el propietario registrado en este dispositivo se llama {voice_owner_name}. "
+            f"Cuando detectemos su voz (recibirás un aviso de voz reconocida o al iniciar), dirígete a esa persona siempre "
+            f"llamándola {voice_owner_name} de forma natural. Si te avisamos que habla otra voz no reconocida, no asumas que es {voice_owner_name}."
+        )
 
     memory_block = ""
     if memory_items:
@@ -144,6 +155,7 @@ async def handle_gemini_live_ws(
                         "y luego cuéntale lo más importante de viva voz de forma breve (el resultado completo con tabla "
                         "se mostrará automáticamente en el chat). "
                         "No uses markdown, emojis ni símbolos al hablar."
+                        + speaker_block
                         + memory_block
                         + history_block
                     )
@@ -275,6 +287,20 @@ async def handle_gemini_live_ws(
                                     parts=[types.Part.from_text(text=str(data["text"]))],
                                 ),
                                 turn_complete=True,
+                            )
+                        elif msg_type == "speaker":
+                            spk_name = str(data.get("name") or "").strip()[:28]
+                            matched = bool(data.get("matched"))
+                            if matched and spk_name:
+                                note = f"[Sistema de voz: se ha reconocido la voz de {spk_name}. A partir de ahora dirígete a quien habla como {spk_name}.]"
+                            else:
+                                note = "[Sistema de voz: la voz actual no coincide con el perfil registrado; no asumas el nombre del propietario.]"
+                            await session.send_client_content(
+                                turns=types.Content(
+                                    role="user",
+                                    parts=[types.Part.from_text(text=note)],
+                                ),
+                                turn_complete=False,
                             )
                         elif msg_type == "end":
                             break
