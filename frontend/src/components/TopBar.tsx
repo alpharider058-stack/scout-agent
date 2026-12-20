@@ -29,7 +29,10 @@ export function TopBar({
       {/* Feathered fade ending right at the mini's name */}
       <div className="header-fade-backdrop" aria-hidden="true" />
 
-      <header className="pointer-events-none absolute top-0 left-0 right-0 z-20 pt-3.5 flex items-start justify-center">
+      <header
+        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+        className="pointer-events-none absolute top-0 left-0 right-0 z-20 flex items-start justify-center"
+      >
         <motion.button
           type="button"
           whileHover={{ scale: 1.05 }}
@@ -72,7 +75,8 @@ export function TopBar({
             onClick={onStartCall}
             title={`Llamar a ${displayName}`}
             aria-label={`Llamar a ${displayName}`}
-            className="pointer-events-auto apple-focus absolute right-4 sm:right-6 top-4 w-10 h-10 rounded-full msg-surface flex items-center justify-center text-white hover:brightness-125 transition-all"
+            style={{ top: 'calc(env(safe-area-inset-top, 0px) + 14px)' }}
+            className="pointer-events-auto apple-focus absolute right-4 sm:right-6 w-10 h-10 rounded-full msg-surface flex items-center justify-center text-white hover:brightness-125 transition-all"
           >
             <Phone className="w-[17px] h-[17px] stroke-[2]" />
           </motion.button>

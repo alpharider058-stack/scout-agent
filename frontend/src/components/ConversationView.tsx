@@ -184,7 +184,10 @@ export function ConversationView({
   }, [turns.length, status, events.length]);
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pt-[104px] pb-6">
+    <div
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 104px)' }}
+      className="flex-1 min-h-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pb-6"
+    >
       <div className="mx-auto w-full max-w-[760px] space-y-6">
         {turns.map((turn, idx) => (
           <TurnItem

@@ -143,12 +143,21 @@ export default function App() {
     const detected = detectEmotionFromText(trimmed);
     if (detected) flashEmotion(detected, 3200);
 
+    const recentHistory = combinedEvents
+      .filter((evt) => evt.kind === 'user' || evt.kind === 'final')
+      .slice(-8)
+      .map((evt) => ({
+        role: (evt.kind === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+        content: evt.detail || evt.title,
+      }));
+
     try {
       await api.runTask({
         task: trimmed,
         active_skills: [],
         referenced_notes: [],
         memory_context: memories,
+        recent_history: recentHistory,
       });
       setTaskInput('');
 
@@ -162,7 +171,7 @@ export default function App() {
     } catch (err) {
       setCommandError(err instanceof Error ? err.message : 'No se pudo iniciar la tarea.');
     }
-  }, [taskInput, memories, addMemories, flashEmotion]);
+  }, [taskInput, memories, combinedEvents, addMemories, flashEmotion]);
 
   const handleStop = useCallback(async () => {
     setCommandError(null);
@@ -224,7 +233,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative h-screen w-screen overflow-hidden flex flex-col bg-apple-canvas text-apple-label">
+      <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden flex flex-col bg-apple-canvas text-apple-label">
         {/* Ambient Field (hidden automatically in pure black dark mode) */}
         <div className="ambient-field" aria-hidden="true">
           <div className="ambient-orb ambient-orb-1" />

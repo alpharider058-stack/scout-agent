@@ -137,6 +137,7 @@ async def run_agent(request: RunTaskRequest):
             active_skills=request.active_skills,
             referenced_notes=request.referenced_notes,
             memory_context=request.memory_context,
+            recent_history=request.recent_history,
             max_steps=request.max_steps,
         )
     except ValueError as exc:

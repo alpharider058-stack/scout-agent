@@ -7,9 +7,12 @@ import base64
 import hashlib
 import json
 import logging
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Literal, Optional
 
 from browser_use import ActionResult, Agent, BrowserProfile, BrowserSession, Tools
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from .config import Settings
@@ -105,6 +108,7 @@ class AgentService:
         active_skills: Optional[List[str]] = None,
         referenced_notes: Optional[List[str]] = None,
         memory_context: Optional[List[str]] = None,
+        recent_history: Optional[List[Dict[str, str]]] = None,
         max_steps: Optional[int] = None,
     ) -> Dict[str, Any]:
         async with self._run_lock:
@@ -140,10 +144,135 @@ class AgentService:
                     explicit_skills=active_skills or [],
                     referenced_notes=referenced_notes or [],
                     memory_context=memory_context or [],
+                    recent_history=recent_history or [],
                     max_steps=steps_limit,
                 )
             )
             return {"status": "running", "task": task, "max_steps": steps_limit}
+
+    async def _classify_task_mode(self, task: str) -> Literal["fast", "deep", "browser"]:
+        """Decide intelligently whether to answer fast, think deeply, or use Chromium."""
+        t = task.strip()
+        tl = t.lower()
+
+        # Instant zero-latency fast paths
+        if re.search(r"https?://|www\.", tl):
+            return "browser"
+
+        browser_keywords = (
+            "busca", "buscar", "google", "internet", "web", "página", "pagina", "sitio",
+            "vuelo", "vuelos", "hotel", "hoteles", "precio", "precios", "hoy", "ahora",
+            "actual", "actuales", "noticias", "última", "ultima", "últimas", "ultimas",
+            "tiempo en", "clima", "cotización", "cotizacion", "dolar", "dólar", "euro",
+            "bitcoin", "partido", "resultado", "entra en", "abre ", "visita ", "consulta ",
+            "descarga", "compra", "amazon", "youtube", "reddit", "twitter", "wikipedia",
+        )
+        if any(k in tl for k in browser_keywords):
+            return "browser"
+
+        greeting_re = re.compile(
+            r"^(hola|buenas|buenos d[ií]as|buenas tardes|buenas noches|hey|qu[eé] tal|c[oó]mo est[aá]s)"
+            r"([\s,]+(qu[eé] tal|c[oó]mo est[aá]s|est[aá]s|todo bien|amigo|bro))*"
+            r"[\s!?.,¡¿]*$|"
+            r"^(gracias|muchas gracias|ok|vale|perfecto|adi[oó]s|hasta luego)[\s!?.,¡¿]*$",
+            re.IGNORECASE,
+        )
+        if len(t) <= 45 and greeting_re.match(t):
+            return "fast"
+
+        # Smart LLM router (~0.4–1s) for everything else
+        try:
+            router_llm = ChatOpenAI(
+                model=self.settings.nvidia_model,
+                api_key=self.settings.nvidia_api_key,
+                base_url=self.settings.nvidia_base_url,
+                temperature=0.0,
+                timeout=12.0,
+                max_retries=0,
+            )
+            router_prompt = (
+                "Clasifica la petición del usuario en EXACTAMENTE una palabra:\n"
+                "- fast: saludos, charla normal, preguntas breves, datos generales sencillos.\n"
+                "- deep: razonamiento profundo, código, arquitectura, planes detallados, redacción larga, análisis o comparativas sin datos en tiempo real.\n"
+                "- browser: necesita navegar en Internet, buscar información actual/en vivo, precios, noticias, URLs o interactuar con webs.\n\n"
+                f"Petición: {t[:600]}\n"
+                "Responde SOLO con una palabra: fast, deep o browser."
+            )
+            resp = await asyncio.wait_for(router_llm.ainvoke(router_prompt), timeout=12.0)
+            raw = (resp.content if isinstance(resp.content, str) else str(resp.content)).strip().lower()
+            raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+            if "browser" in raw:
+                return "browser"
+            if "deep" in raw:
+                return "deep"
+            return "fast"
+        except Exception as exc:
+            logger.debug("Router fallback to deep/fast (%s)", exc)
+            return "deep" if len(t) > 90 else "fast"
+
+    async def _run_direct_response(
+        self,
+        *,
+        task: str,
+        mode: Literal["fast", "deep"],
+        memory_context: List[str],
+        recent_history: List[Dict[str, str]],
+    ) -> str:
+        """Answer directly without spinning up Chromium (much faster and lighter on RAM)."""
+        memory_block = ""
+        if memory_context:
+            clean_mem = "\n".join(f"- {m.strip()}" for m in memory_context[:30] if m.strip())
+            if clean_mem:
+                memory_block = (
+                    "\n\nRecuerdos del usuario (guardados solo en su dispositivo; úsalos con naturalidad):\n"
+                    + clean_mem
+                )
+
+        if mode == "fast":
+            system_text = (
+                "Eres un asistente personal natural, cercano e inteligente. "
+                "Responde de forma rápida, directa y concisa en español (1 a 4 frases salvo que haga falta más). "
+                "NO enumeres tus capacidades ni hables de navegar por sitios web o rellenar formularios a menos que te lo pregunten. "
+                "NO uses emojis ni símbolos decorativos. "
+                "Si muestras una lista comparativa, usa una tabla Markdown limpia."
+                + memory_block
+            )
+            temp = 0.45
+        else:
+            system_text = (
+                "Eres un asistente experto con razonamiento profundo. "
+                "Analiza el problema a fondo y entrega una respuesta clara, bien estructurada y completa en español. "
+                "Siempre que compares opciones, pasos, datos o especificaciones, usa tablas Markdown limpias y bien hechas. "
+                "NO uses emojis ni símbolos decorativos innecesarios."
+                + memory_block
+            )
+            temp = 0.3
+
+        llm = ChatOpenAI(
+            model=self.settings.nvidia_model,
+            api_key=self.settings.nvidia_api_key,
+            base_url=self.settings.nvidia_base_url,
+            temperature=temp,
+            timeout=self.settings.llm_timeout_seconds,
+            max_retries=self.settings.llm_max_retries,
+        )
+
+        messages: List[Any] = [SystemMessage(content=system_text)]
+        for item in recent_history[-8:]:
+            role = item.get("role")
+            content = str(item.get("content") or "").strip()
+            if not content:
+                continue
+            if role == "user":
+                messages.append(HumanMessage(content=content[:2000]))
+            elif role == "assistant":
+                messages.append(AIMessage(content=content[:2500]))
+        messages.append(HumanMessage(content=task))
+
+        resp = await asyncio.wait_for(llm.ainvoke(messages), timeout=self.settings.llm_timeout_seconds)
+        text = resp.content if isinstance(resp.content, str) else str(resp.content)
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+        return text
 
     async def run_web_tool_task(
         self,
@@ -572,10 +701,53 @@ class AgentService:
         explicit_skills: List[str],
         referenced_notes: List[str],
         memory_context: List[str],
+        recent_history: List[Dict[str, str]],
         max_steps: int,
     ) -> None:
         ws = self.ws
         try:
+            # 0) Smart routing: decide fast reply vs. deep thinking vs. browser-use
+            mode = await self._classify_task_mode(task)
+            if self._stop_requested:
+                await ws.set_status("idle")
+                return
+
+            if mode in ("fast", "deep"):
+                await ws.emit_event(
+                    AgentEvent(
+                        kind="thought",
+                        title="Pensando" if mode == "deep" else "Respondiendo",
+                        detail="",
+                    )
+                )
+                reply_text = await self._run_direct_response(
+                    task=task,
+                    mode=mode,
+                    memory_context=memory_context,
+                    recent_history=recent_history,
+                )
+                if self._stop_requested:
+                    await ws.set_status("idle")
+                    return
+                await ws.emit_event(
+                    AgentEvent(
+                        kind="final",
+                        title="Respuesta",
+                        detail=reply_text or "No pude generar una respuesta.",
+                    )
+                )
+                await ws.set_status("completed")
+                return
+
+            # Browser mode: notify UI immediately so live status shows "Buscando…"
+            await ws.emit_event(
+                AgentEvent(
+                    kind="browser",
+                    title="Navegador · search",
+                    detail=task[:200],
+                )
+            )
+
             # 1) Resolve Skills (explicit + @mentions + auto-match)
             active_skills, auto_loaded = self.skills.resolve_active_skills(
                 task_text=task,

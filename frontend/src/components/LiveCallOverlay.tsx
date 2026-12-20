@@ -104,7 +104,11 @@ export function LiveCallOverlay({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-between px-6 py-10 select-none"
+          style={{
+            paddingTop: 'calc(env(safe-area-inset-top, 0px) + 28px)',
+            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)',
+          }}
+          className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-between px-6 select-none"
         >
           {/* Optional Camera / Screen Preview Thumbnail */}
           <AnimatePresence>
@@ -113,7 +117,8 @@ export function LiveCallOverlay({
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9 }}
-                className="absolute top-6 right-6 w-28 sm:w-36 aspect-video rounded-[14px] overflow-hidden border border-white/15 bg-[#1C1C1E] shadow-lg"
+                style={{ top: 'calc(env(safe-area-inset-top, 0px) + 18px)' }}
+                className="absolute right-5 w-28 sm:w-36 aspect-video rounded-[14px] overflow-hidden border border-white/15 bg-[#1C1C1E] shadow-lg"
               >
                 <video
                   ref={previewVideoRef}

@@ -45,7 +45,10 @@ export function SettingsView({
   const displayName = character.name.trim() || 'Scout';
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pt-[104px] pb-8">
+    <div
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 104px)' }}
+      className="flex-1 min-h-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pb-8"
+    >
       <div className="mx-auto w-full max-w-[600px] space-y-4">
         <div className="px-1 pb-1">
           <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-apple-label">

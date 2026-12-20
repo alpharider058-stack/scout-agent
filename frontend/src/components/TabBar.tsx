@@ -13,7 +13,8 @@ export function TabBar({ active, hasWarning = false, onChange }: TabBarProps) {
   return (
     <nav
       aria-label="Secciones"
-      className="relative z-30 flex items-center justify-center pb-4 pt-1 shrink-0"
+      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 10px)' }}
+      className="relative z-30 flex items-center justify-center pt-1 shrink-0"
     >
       <div className="liquid-glass-pill p-1 rounded-full flex items-center gap-1">
         {/* Section 1: Chat */}

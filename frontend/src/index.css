@@ -66,6 +66,7 @@ html,
 body,
 #root {
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   background-color: var(--bg-canvas);
@@ -74,6 +75,14 @@ body,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
+  overscroll-behavior: none;
+}
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 /* Liquid Glass Ambient Field */
@@ -389,13 +398,13 @@ body,
   box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.36);
 }
 
-/* Silky progressive fade ending right at the centered mini companion's name */
+/* Silky progressive fade ending right below the centered mini companion's name (safe-area aware for iOS Dynamic Island/notch) */
 .header-fade-backdrop {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 92px;
+  height: calc(var(--safe-top) + 92px);
   pointer-events: none;
   z-index: 15;
   backdrop-filter: blur(20px) saturate(160%);
@@ -403,18 +412,30 @@ body,
   background: linear-gradient(
     to bottom,
     var(--bg-canvas) 0%,
-    rgba(238, 241, 246, 0.72) 48%,
+    var(--bg-canvas) calc(var(--safe-top) + 22px),
+    rgba(238, 241, 246, 0.72) calc(var(--safe-top) + 56px),
     rgba(238, 241, 246, 0) 100%
   );
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 calc(var(--safe-top) + 46px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 calc(var(--safe-top) + 46px),
+    transparent 100%
+  );
 }
 
 .dark .header-fade-backdrop {
   background: linear-gradient(
     to bottom,
     #000000 0%,
-    rgba(0, 0, 0, 0.82) 48%,
+    #000000 calc(var(--safe-top) + 22px),
+    rgba(0, 0, 0, 0.84) calc(var(--safe-top) + 56px),
     rgba(0, 0, 0, 0) 100%
   );
 }
@@ -437,24 +458,24 @@ body,
   box-shadow: var(--glass-shadow-sm);
 }
 
-/* Softly dissolves scrolled text right as it passes the mini's name */
+/* Softly dissolves scrolled text right as it passes the mini's name (below iOS notch/Dynamic Island) */
 .chat-scroll-mask {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0px,
-    transparent 52px,
-    rgba(0, 0, 0, 0.25) 66px,
-    rgba(0, 0, 0, 0.78) 80px,
-    #000 96px,
+    transparent calc(var(--safe-top) + 54px),
+    rgba(0, 0, 0, 0.28) calc(var(--safe-top) + 68px),
+    rgba(0, 0, 0, 0.82) calc(var(--safe-top) + 84px),
+    #000 calc(var(--safe-top) + 100px),
     #000 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0px,
-    transparent 52px,
-    rgba(0, 0, 0, 0.25) 66px,
-    rgba(0, 0, 0, 0.78) 80px,
-    #000 96px,
+    transparent calc(var(--safe-top) + 54px),
+    rgba(0, 0, 0, 0.28) calc(var(--safe-top) + 68px),
+    rgba(0, 0, 0, 0.82) calc(var(--safe-top) + 84px),
+    #000 calc(var(--safe-top) + 100px),
     #000 100%
   );
 }
