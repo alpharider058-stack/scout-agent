@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Download, X } from 'lucide-react';
+import { AudioLines, Download, FileText, Film, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
@@ -8,10 +8,20 @@ import { AgentAvatar, type AvatarMood } from './AgentAvatar';
 import { CleanMarkdown, stripRawSymbols } from './CleanMarkdown';
 import { GeneratedImageReveal, ImageGenerationCanvas } from './ImageGenerationCard';
 
+interface TurnAttachment {
+  id: string;
+  name: string;
+  mime_type: string;
+  kind: 'image' | 'video' | 'audio' | 'file';
+  size: number;
+  preview?: string;
+}
+
 interface ConversationTurn {
   id: string;
   userText: string;
   userTime: string;
+  attachments: TurnAttachment[];
   steps: AgentEvent[];
   finalEvent: AgentEvent | null;
   errorEvent: AgentEvent | null;
@@ -30,10 +40,14 @@ function buildTurns(events: AgentEvent[]): ConversationTurn[] {
 
   for (const evt of events) {
     if (evt.kind === 'user') {
+      const rawAtts = Array.isArray(evt.payload?.attachments)
+        ? (evt.payload!.attachments as TurnAttachment[])
+        : [];
       current = {
         id: evt.id,
-        userText: evt.detail || evt.title,
+        userText: evt.detail || (rawAtts.length > 0 ? '' : evt.title),
         userTime: evt.timestamp,
+        attachments: rawAtts,
         steps: [],
         finalEvent: null,
         errorEvent: null,
@@ -79,6 +93,9 @@ function resolveWorkingState(
     }
     if (t.includes('creando imagen')) {
       return { label: 'Creando imagen…', mood: 'thinking' };
+    }
+    if (t.includes('analizando archivo')) {
+      return { label: 'Analizando archivo…', mood: 'thinking' };
     }
     return { label: 'Pensando…', mood: 'thinking' };
   }
@@ -131,11 +148,48 @@ function TurnItem({
       transition={{ type: 'spring', stiffness: 360, damping: 32 }}
       className="space-y-3.5"
     >
-      {/* User Prompt Bubble */}
-      <div className="flex justify-end">
-        <div className="msg-surface max-w-[82%] sm:max-w-[70%] rounded-[22px] rounded-br-[8px] px-4 py-2.5 text-[14.5px] leading-[1.5]">
-          {turn.userText}
-        </div>
+      {/* User Prompt Bubble + Attachments */}
+      <div className="flex flex-col items-end gap-2">
+        {turn.attachments.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-2 max-w-[85%] sm:max-w-[72%]">
+            {turn.attachments.map((att, idx) =>
+              att.kind === 'image' && att.preview ? (
+                <button
+                  key={att.id || `${att.name}-${idx}`}
+                  type="button"
+                  onClick={() => onOpenImage(att.preview!)}
+                  className="apple-focus block overflow-hidden rounded-[18px] border border-white/10 bg-[#1C1C1E] cursor-zoom-in"
+                  aria-label={`Ampliar ${att.name}`}
+                >
+                  <img
+                    src={att.preview}
+                    alt={att.name}
+                    className="max-w-[200px] max-h-[200px] object-cover block"
+                  />
+                </button>
+              ) : (
+                <div
+                  key={att.id || `${att.name}-${idx}`}
+                  className="msg-surface rounded-[16px] px-3 py-2 flex items-center gap-2 max-w-[220px]"
+                >
+                  {att.kind === 'video' ? (
+                    <Film className="w-4 h-4 text-white/80 shrink-0" />
+                  ) : att.kind === 'audio' ? (
+                    <AudioLines className="w-4 h-4 text-white/80 shrink-0" />
+                  ) : (
+                    <FileText className="w-4 h-4 text-white/80 shrink-0" />
+                  )}
+                  <span className="text-[12.5px] text-white/90 truncate">{att.name}</span>
+                </div>
+              ),
+            )}
+          </div>
+        )}
+        {turn.userText && (
+          <div className="msg-surface max-w-[82%] sm:max-w-[70%] rounded-[22px] rounded-br-[8px] px-4 py-2.5 text-[14.5px] leading-[1.5]">
+            {turn.userText}
+          </div>
+        )}
       </div>
 
       {/* Live Working Indicator — completely disappears once response completes */}

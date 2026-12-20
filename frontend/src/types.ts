@@ -11,6 +11,18 @@ export type EventKind =
   | 'error'
   | 'user';
 
+export type AttachmentKind = 'image' | 'video' | 'audio' | 'file';
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  mime_type: string;
+  data_url: string;
+  size: number;
+  kind: AttachmentKind;
+  preview?: string;
+}
+
 export interface AgentEvent {
   id: string;
   timestamp: string;

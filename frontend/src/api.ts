@@ -1,4 +1,4 @@
-import type { NoteSummary, SkillInfo, SystemStatus } from './types';
+import type { ChatAttachment, NoteSummary, SkillInfo, SystemStatus } from './types';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -28,6 +28,7 @@ export const api = {
     memory_context?: string[];
     recent_history?: { role: 'user' | 'assistant'; content: string }[];
     last_image_prompt?: string;
+    attachments?: Omit<ChatAttachment, 'preview'>[];
     max_steps?: number;
   }) =>
     request<{ status: string; task: string; max_steps: number }>('/api/agent/run', {

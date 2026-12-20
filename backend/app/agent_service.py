@@ -114,6 +114,7 @@ class AgentService:
         memory_context: Optional[List[str]] = None,
         recent_history: Optional[List[Dict[str, str]]] = None,
         last_image_prompt: str = "",
+        attachments: Optional[List[Dict[str, Any]]] = None,
         max_steps: Optional[int] = None,
     ) -> Dict[str, Any]:
         async with self._run_lock:
@@ -125,11 +126,27 @@ class AgentService:
                     "NVIDIA_API_KEY no está configurada. Añade tu clave válida en .env y reinicia el servicio."
                 )
 
+            safe_attachments = attachments or []
             self._stop_requested = False
             self._last_frame_hash = ""
             steps_limit = max_steps or self.settings.agent_max_steps
 
-            await self.ws.set_status("running", task=task, step=0)
+            display_attachments: List[Dict[str, Any]] = []
+            for att in safe_attachments[:6]:
+                item: Dict[str, Any] = {
+                    "id": str(att.get("id") or ""),
+                    "name": str(att.get("name") or "archivo")[:160],
+                    "mime_type": str(att.get("mime_type") or "application/octet-stream"),
+                    "kind": str(att.get("kind") or "file"),
+                    "size": int(att.get("size") or 0),
+                }
+                data_url = str(att.get("data_url") or "")
+                # Keep inline preview ONLY for images to avoid bloating WebSocket/localStorage
+                if item["kind"] == "image" and data_url.startswith("data:image/") and len(data_url) <= 2_000_000:
+                    item["preview"] = data_url
+                display_attachments.append(item)
+
+            await self.ws.set_status("running", task=task or "Archivo adjunto", step=0)
             await self.ws.emit_event(
                 AgentEvent(
                     kind="user",
@@ -138,6 +155,7 @@ class AgentService:
                     payload={
                         "active_skills": active_skills or [],
                         "referenced_notes": referenced_notes or [],
+                        "attachments": display_attachments,
                         "max_steps": steps_limit,
                     },
                 )
@@ -151,6 +169,7 @@ class AgentService:
                     memory_context=memory_context or [],
                     recent_history=recent_history or [],
                     last_image_prompt=last_image_prompt or "",
+                    attachments=safe_attachments,
                     max_steps=steps_limit,
                 )
             )
@@ -246,6 +265,159 @@ class AgentService:
         except Exception as exc:
             logger.debug("Router fallback to deep/fast (%s)", exc)
             return "deep" if len(t) > 90 else "fast"
+
+    @staticmethod
+    def _parse_data_url(data_url: str, fallback_mime: str) -> tuple[str, bytes]:
+        if data_url.startswith("data:") and "," in data_url:
+            header, b64_part = data_url.split(",", 1)
+            mime = header[5:].split(";", 1)[0].strip() or fallback_mime
+            return mime, base64.b64decode(b64_part)
+        return fallback_mime, base64.b64decode(data_url)
+
+    @staticmethod
+    def _is_text_like(mime: str, name: str) -> bool:
+        ml = mime.lower()
+        nl = name.lower()
+        if ml.startswith("text/") or ml in (
+            "application/json",
+            "application/xml",
+            "application/javascript",
+            "application/x-yaml",
+            "application/csv",
+        ):
+            return True
+        return nl.endswith(
+            (
+                ".txt", ".md", ".csv", ".json", ".xml", ".yaml", ".yml",
+                ".py", ".js", ".ts", ".tsx", ".jsx", ".html", ".css",
+                ".sql", ".log", ".ini", ".toml", ".sh", ".env",
+            )
+        )
+
+    async def _run_multimodal_response(
+        self,
+        *,
+        task: str,
+        attachments: List[Dict[str, Any]],
+        memory_context: List[str],
+        recent_history: List[Dict[str, str]],
+    ) -> str:
+        """Analyze images, videos, audios, PDFs, and files natively with Gemini 3.5 Flash Lite."""
+        memory_block = ""
+        if memory_context:
+            clean_mem = "\n".join(f"- {m.strip()}" for m in memory_context[:30] if m.strip())
+            if clean_mem:
+                memory_block = (
+                    "\n\nRecuerdos del usuario (guardados solo en su dispositivo; úsalos con naturalidad):\n"
+                    + clean_mem
+                )
+
+        system_text = (
+            "Eres un asistente personal inteligente y multimodal. "
+            "Analiza con precisión todos los archivos adjuntos (imágenes, vídeos, audios, PDFs o documentos) "
+            "y responde en español de forma clara, directa y útil. "
+            "Siempre que compares datos o listes elementos estructurados, usa tablas Markdown limpias y bien hechas. "
+            "NO uses emojis ni símbolos decorativos innecesarios."
+            + memory_block
+        )
+
+        prompt_text = task.strip() or (
+            "Analiza este archivo adjunto y explícame lo más importante de forma clara."
+        )
+
+        is_gemini = "generativelanguage.googleapis.com" in (self.settings.nvidia_base_url or "").lower() or (
+            "gemini" in (self.settings.nvidia_model or "").lower()
+        )
+
+        if is_gemini:
+            from google import genai
+            from google.genai import types
+
+            parts: List[Any] = []
+            for att in attachments[:6]:
+                name = str(att.get("name") or "archivo")
+                fallback_mime = str(att.get("mime_type") or "application/octet-stream")
+                data_url = str(att.get("data_url") or "")
+                try:
+                    mime, raw = self._parse_data_url(data_url, fallback_mime)
+                except Exception as exc:
+                    raise RuntimeError(f"No se pudo leer el adjunto '{name}': {exc}") from exc
+
+                if len(raw) > 18 * 1024 * 1024:
+                    raise RuntimeError(
+                        f"El archivo '{name}' supera el límite de 18 MB."
+                    )
+
+                if self._is_text_like(mime, name):
+                    decoded = raw.decode("utf-8", errors="replace")[:120000]
+                    parts.append(f"\n[Archivo adjunto: {name}]\n{decoded}\n[/Archivo adjunto]\n")
+                else:
+                    parts.append(types.Part.from_bytes(data=raw, mime_type=mime))
+
+            history_lines: List[str] = []
+            for item in recent_history[-6:]:
+                role = item.get("role")
+                content = str(item.get("content") or "").strip()
+                if content:
+                    label = "Usuario" if role == "user" else "Asistente"
+                    history_lines.append(f"{label}: {content[:1200]}")
+
+            full_prompt = prompt_text
+            if history_lines:
+                full_prompt = (
+                    "Contexto reciente de la conversación:\n"
+                    + "\n".join(history_lines)
+                    + "\n\nSolicitud actual:\n"
+                    + prompt_text
+                )
+            parts.append(full_prompt)
+
+            def _call_gemini() -> str:
+                client = genai.Client(api_key=self.settings.nvidia_api_key)
+                resp = client.models.generate_content(
+                    model=self.settings.nvidia_model,
+                    contents=parts,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_text,
+                        temperature=0.35,
+                    ),
+                )
+                return (resp.text or "").strip()
+
+            text = await asyncio.wait_for(
+                asyncio.to_thread(_call_gemini),
+                timeout=max(90.0, float(self.settings.llm_timeout_seconds)),
+            )
+            return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+        # Fallback for non-Gemini OpenAI-compatible providers (images + text files)
+        content_blocks: List[Any] = [{"type": "text", "text": prompt_text}]
+        for att in attachments[:6]:
+            name = str(att.get("name") or "archivo")
+            fallback_mime = str(att.get("mime_type") or "application/octet-stream")
+            data_url = str(att.get("data_url") or "")
+            if fallback_mime.startswith("image/"):
+                content_blocks.append({"type": "image_url", "image_url": {"url": data_url}})
+            elif self._is_text_like(fallback_mime, name):
+                _, raw = self._parse_data_url(data_url, fallback_mime)
+                decoded = raw.decode("utf-8", errors="replace")[:80000]
+                content_blocks.append(
+                    {"type": "text", "text": f"\n[Archivo adjunto: {name}]\n{decoded}\n"}
+                )
+        llm = ChatOpenAI(
+            model=self.settings.nvidia_model,
+            api_key=self.settings.nvidia_api_key,
+            base_url=self.settings.nvidia_base_url,
+            temperature=0.35,
+            timeout=self.settings.llm_timeout_seconds,
+            max_retries=self.settings.llm_max_retries,
+        )
+        resp = await asyncio.wait_for(
+            llm.ainvoke([SystemMessage(content=system_text), HumanMessage(content=content_blocks)]),
+            timeout=self.settings.llm_timeout_seconds,
+        )
+        text = resp.content if isinstance(resp.content, str) else str(resp.content)
+        return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
 
     async def _run_direct_response(
         self,
@@ -740,11 +912,40 @@ class AgentService:
         memory_context: List[str],
         recent_history: List[Dict[str, str]],
         last_image_prompt: str,
+        attachments: Optional[List[Dict[str, Any]]] = None,
         max_steps: int,
     ) -> None:
         ws = self.ws
         try:
-            # 0) Smart routing: fast / deep / image_gen / image_edit / browser
+            # 0a) Multimodal fast-path when user attaches images, videos, audios, or files
+            if attachments:
+                await ws.emit_event(
+                    AgentEvent(
+                        kind="thought",
+                        title="Analizando archivo",
+                        detail="",
+                    )
+                )
+                reply = await self._run_multimodal_response(
+                    task=task,
+                    attachments=attachments,
+                    memory_context=memory_context,
+                    recent_history=recent_history,
+                )
+                if self._stop_requested:
+                    await ws.set_status("idle")
+                    return
+                await ws.emit_event(
+                    AgentEvent(
+                        kind="final",
+                        title="Respuesta",
+                        detail=reply or "He revisado el archivo adjunto.",
+                    )
+                )
+                await ws.set_status("completed")
+                return
+
+            # 0b) Smart routing: fast / deep / image_gen / image_edit / browser
             mode = await self._classify_task_mode(
                 task,
                 has_previous_image=bool(last_image_prompt.strip()),

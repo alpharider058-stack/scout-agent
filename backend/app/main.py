@@ -138,6 +138,8 @@ async def get_status():
 
 @app.post("/api/agent/run")
 async def run_agent(request: RunTaskRequest):
+    if not request.task.strip() and not request.attachments:
+        raise HTTPException(status_code=400, detail="Escribe un mensaje o adjunta un archivo.")
     try:
         return await agent_service.start_task(
             task=request.task.strip(),
@@ -146,6 +148,7 @@ async def run_agent(request: RunTaskRequest):
             memory_context=request.memory_context,
             recent_history=request.recent_history,
             last_image_prompt=request.last_image_prompt,
+            attachments=[a.model_dump() for a in request.attachments],
             max_steps=request.max_steps,
         )
     except ValueError as exc:

@@ -21,7 +21,7 @@ import { useSoundEffects } from './hooks/useSoundEffects';
 import { useTheme } from './hooks/useTheme';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import { useWakeLock } from './hooks/useWakeLock';
-import type { SystemStatus } from './types';
+import type { ChatAttachment, SystemStatus } from './types';
 
 function getTimeGreeting(name: string): { title: string; subtitle: string } {
   const hour = new Date().getHours();
@@ -72,6 +72,7 @@ function AuthenticatedWorkspace({
   const [section, setSection] = useState<AppSection>('chat');
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [taskInput, setTaskInput] = useState('');
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [commandError, setCommandError] = useState<string | null>(null);
   const [gazeTarget, setGazeTarget] = useState<GazeTarget | null>(null);
   const [emotion, setEmotion] = useState<EmotionOverride | null>(null);
@@ -175,12 +176,14 @@ function AuthenticatedWorkspace({
 
   const handleRun = useCallback(async () => {
     const trimmed = taskInput.trim();
-    if (!trimmed) return;
+    if (!trimmed && attachments.length === 0) return;
     setCommandError(null);
     setGazeTarget(null);
 
-    const detected = detectEmotionFromText(trimmed);
-    if (detected) flashEmotion(detected, 3200);
+    if (trimmed) {
+      const detected = detectEmotionFromText(trimmed);
+      if (detected) flashEmotion(detected, 3200);
+    }
 
     const recentHistory = combinedEvents
       .filter((evt) => evt.kind === 'user' || evt.kind === 'final')
@@ -196,6 +199,8 @@ function AuthenticatedWorkspace({
         .find((evt) => typeof evt.payload?.image_prompt === 'string')
         ?.payload?.image_prompt as string | undefined;
 
+    const outgoingAttachments = attachments.map(({ preview: _preview, ...rest }) => rest);
+
     try {
       await api.runTask({
         task: trimmed,
@@ -204,20 +209,24 @@ function AuthenticatedWorkspace({
         memory_context: memories,
         recent_history: recentHistory,
         last_image_prompt: lastImagePrompt || '',
+        attachments: outgoingAttachments,
       });
       sounds.playSend();
       setTaskInput('');
+      setAttachments([]);
 
-      api
-        .extractMemory({ user_message: trimmed, existing_memories: memories })
-        .then((res) => {
-          if (res.facts?.length) addMemories(res.facts);
-        })
-        .catch(() => {});
+      if (trimmed) {
+        api
+          .extractMemory({ user_message: trimmed, existing_memories: memories })
+          .then((res) => {
+            if (res.facts?.length) addMemories(res.facts);
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       setCommandError(err instanceof Error ? err.message : 'No se pudo iniciar la tarea.');
     }
-  }, [taskInput, memories, combinedEvents, addMemories, flashEmotion, sounds]);
+  }, [taskInput, attachments, memories, combinedEvents, addMemories, flashEmotion, sounds]);
 
   const handleStop = useCallback(async () => {
     setCommandError(null);
@@ -447,6 +456,12 @@ function AuthenticatedWorkspace({
             <CommandBar
               value={taskInput}
               onChange={setTaskInput}
+              attachments={attachments}
+              onAddAttachments={(items) => setAttachments((prev) => [...prev, ...items])}
+              onRemoveAttachment={(id) =>
+                setAttachments((prev) => prev.filter((item) => item.id !== id))
+              }
+              onAttachmentError={setCommandError}
               status={socket.status}
               placeholder={`Escribe a ${displayName}…`}
               keyboardOpen={viewport.keyboardOpen}

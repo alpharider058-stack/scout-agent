@@ -52,15 +52,27 @@ class BrowserFrame(BaseModel):
     height: int = 800
 
 
+class TaskAttachment(BaseModel):
+    """Inline attachment sent from the PWA (zero server-side disk storage)."""
+
+    id: str = Field(default_factory=lambda: uuid4().hex[:8])
+    name: str = Field(..., min_length=1, max_length=255)
+    mime_type: str = Field(..., min_length=1, max_length=120)
+    data_url: str = Field(..., min_length=1)
+    size: int = Field(default=0, ge=0)
+    kind: Literal["image", "video", "audio", "file"] = "file"
+
+
 class RunTaskRequest(BaseModel):
     """Request payload to start an autonomous agent task."""
 
-    task: str = Field(..., min_length=1, max_length=10000)
+    task: str = Field(default="", max_length=10000)
     active_skills: List[str] = Field(default_factory=list)
     referenced_notes: List[str] = Field(default_factory=list)
     memory_context: List[str] = Field(default_factory=list)
     recent_history: List[Dict[str, str]] = Field(default_factory=list)
     last_image_prompt: str = Field(default="")
+    attachments: List[TaskAttachment] = Field(default_factory=list)
     max_steps: Optional[int] = Field(default=None, ge=1, le=100)
 
 
