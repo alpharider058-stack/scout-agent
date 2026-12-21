@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { ArrowLeft, Phone, Settings } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Phone, Settings } from 'lucide-react';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import { AgentAvatar, type EmotionOverride, type GazeTarget } from './AgentAvatar';
 import { JellyButton } from './JellyButton';
@@ -41,7 +41,7 @@ export function TopBar({
         style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
         className="pointer-events-none absolute top-0 left-0 right-0 z-20 flex items-start justify-center"
       >
-        {/* Top-left: Jelly Settings gear in Chat / Back arrow in Settings */}
+        {/* Top-left: Frosted liquid-glass circle (Settings in Chat / Back in Settings) */}
         <JellyButton
           onClick={onToggleSection}
           title={inSettings ? 'Volver al chat' : 'Configuración'}
@@ -49,30 +49,30 @@ export function TopBar({
           intensity="bouncy"
           maxPull={14}
           pressScale={1.12}
-          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 14px)' }}
-          className="pointer-events-auto apple-focus !absolute left-4 sm:left-6 w-10 h-10 rounded-full msg-surface flex items-center justify-center text-white"
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+          className="pointer-events-auto apple-focus !absolute left-4 sm:left-6 w-11 h-11 rounded-full glass-circle-btn flex items-center justify-center text-white"
         >
           {inSettings ? (
-            <ArrowLeft className="w-[18px] h-[18px] stroke-[2]" />
+            <ArrowLeft className="w-[19px] h-[19px] stroke-[1.9]" />
           ) : (
-            <Settings className="w-[17px] h-[17px] stroke-[2]" />
+            <Settings className="w-[18px] h-[18px] stroke-[1.8]" />
           )}
           {!inSettings && hasConfigWarning && (
-            <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-[#FF9500]" />
+            <span className="absolute top-2.5 right-2.5 w-1.5 h-1.5 rounded-full bg-[#FF9500]" />
           )}
         </JellyButton>
 
-        {/* Top-center: Mini blob + custom name */}
+        {/* Top-center: Mini companion + frosted floating name pill with chevron */}
         <motion.button
           type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.92 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 16 }}
+          whileHover={{ scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 18 }}
           onClick={onOpenCustomizer}
           title="Personalizar compañero"
-          className="pointer-events-auto apple-focus flex flex-col items-center gap-1 rounded-[20px] px-3 py-0.5 transition-opacity"
+          className="pointer-events-auto apple-focus flex flex-col items-center rounded-[22px] px-2 pt-0.5 transition-opacity"
         >
-          <div className="relative">
+          <div className="relative z-10">
             <AgentAvatar
               config={character}
               size="header"
@@ -88,12 +88,13 @@ export function TopBar({
               />
             )}
           </div>
-          <span className="text-[12px] font-semibold tracking-[-0.015em] text-apple-label leading-none max-w-[160px] truncate">
-            {displayName}
+          <span className="-mt-1.5 relative z-20 inline-flex items-center gap-0.5 h-[22px] pl-2.5 pr-1.5 rounded-full name-glass-pill text-[12.5px] font-semibold tracking-[-0.01em] text-white leading-none max-w-[168px]">
+            <span className="truncate">{displayName}</span>
+            <ChevronRight className="w-3 h-3 text-white/60 stroke-[2.4] shrink-0" />
           </span>
         </motion.button>
 
-        {/* Top-right: Jelly Call button (ONLY on Chat section, symmetric to Settings) */}
+        {/* Top-right: Frosted liquid-glass Call button (Chat only, symmetric) */}
         {!inSettings && (
           <JellyButton
             onClick={onStartCall}
@@ -102,10 +103,10 @@ export function TopBar({
             intensity="bouncy"
             maxPull={14}
             pressScale={1.12}
-            style={{ top: 'calc(env(safe-area-inset-top, 0px) + 14px)' }}
-            className="pointer-events-auto apple-focus !absolute right-4 sm:right-6 w-10 h-10 rounded-full msg-surface flex items-center justify-center text-white"
+            style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+            className="pointer-events-auto apple-focus !absolute right-4 sm:right-6 w-11 h-11 rounded-full glass-circle-btn flex items-center justify-center text-white"
           >
-            <Phone className="w-[17px] h-[17px] stroke-[2]" />
+            <Phone className="w-[18px] h-[18px] stroke-[1.8]" />
           </JellyButton>
         )}
       </header>

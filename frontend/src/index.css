@@ -33,32 +33,32 @@
 }
 
 .dark {
-  --bg-canvas: #000000;
+  --bg-canvas: #09090b;
   --bg-surface: #1c1c1e;
-  --bg-elevated: #242426;
-  --bg-chrome: rgba(0, 0, 0, 0.72);
+  --bg-elevated: #232325;
+  --bg-chrome: rgba(9, 9, 11, 0.72);
   --text-primary: #ffffff;
-  --text-secondary: #a1a1a6;
-  --text-tertiary: #6e6e73;
-  --accent: #0a84ff;
-  --accent-hover: #409cff;
-  --border-hairline: rgba(255, 255, 255, 0.08);
+  --text-secondary: #8e8e93;
+  --text-tertiary: #636366;
+  --accent: #2c7df7;
+  --accent-hover: #4790ff;
+  --border-hairline: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.14);
-  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-border: rgba(255, 255, 255, 0.11);
   --glass-border-outer: rgba(255, 255, 255, 0.04);
-  --glass-highlight: rgba(255, 255, 255, 0.06);
-  --glass-fill: #1c1c1e;
-  --glass-fill-subtle: #18181a;
-  --glass-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.75);
-  --glass-shadow-sm: 0 6px 20px -8px rgba(0, 0, 0, 0.65);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+  --glass-fill: linear-gradient(180deg, rgba(40, 40, 43, 0.78) 0%, rgba(26, 26, 29, 0.84) 100%);
+  --glass-fill-subtle: rgba(34, 34, 37, 0.72);
+  --glass-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+  --glass-shadow-sm: 0 6px 20px -6px rgba(0, 0, 0, 0.55), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.6);
   --shadow-lg: 0 28px 68px rgba(0, 0, 0, 0.85);
   --orb-1: none;
   --orb-2: none;
   --orb-3: none;
-  --table-head-bg: #262629;
-  --table-row-hover: rgba(255, 255, 255, 0.04);
+  --table-head-bg: rgba(255, 255, 255, 0.06);
+  --table-row-hover: rgba(255, 255, 255, 0.035);
   color-scheme: dark;
 }
 
@@ -223,8 +223,9 @@ body {
 
 /* Editorial Markdown & Clean Liquid Glass Tables */
 .scout-prose {
-  font-size: 14.5px;
-  line-height: 1.65;
+  font-size: 15.5px;
+  line-height: 1.48;
+  letter-spacing: -0.008em;
   color: var(--text-primary);
   word-wrap: break-word;
 }
@@ -285,14 +286,15 @@ body {
 }
 
 .scout-prose a {
-  color: var(--accent);
-  text-decoration: none;
-  border-bottom: 1px solid rgba(10, 132, 255, 0.28);
-  transition: border-color 150ms ease, opacity 150ms ease;
+  color: #ffffff;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.42);
+  text-underline-offset: 2px;
+  transition: text-decoration-color 150ms ease, opacity 150ms ease;
 }
 
 .scout-prose a:hover {
-  border-bottom-color: var(--accent);
+  text-decoration-color: rgba(255, 255, 255, 0.85);
 }
 
 .scout-prose hr {
@@ -460,10 +462,62 @@ body {
 }
 
 .dark .msg-surface {
-  background-color: #1c1c1e;
+  background-color: #1f1f21;
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.04);
   box-shadow: none;
+}
+
+/* iOS 26 / reference app frosted circular controls & floating name pill */
+.glass-circle-btn {
+  background: rgba(44, 44, 48, 0.66);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 0.75px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 8px 24px -8px rgba(0, 0, 0, 0.58),
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.2);
+}
+
+.name-glass-pill {
+  background: rgba(44, 44, 48, 0.72);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 0.75px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    0 6px 18px -6px rgba(0, 0, 0, 0.55),
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.2);
+}
+
+/* iMessage-style user & matte graphite assistant bubbles */
+.user-bubble {
+  background-color: #2c7df7;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 2px 10px -4px rgba(44, 125, 247, 0.32);
+}
+
+.assistant-bubble {
+  background-color: #1f1f21;
+  color: #f5f5f7;
+  border: 0.5px solid rgba(255, 255, 255, 0.045);
+}
+
+/* Grouped inset Settings cards & subtle dark capsule buttons */
+.ios-group-card {
+  background-color: #1c1c1e;
+  border: 0.5px solid rgba(255, 255, 255, 0.045);
+}
+
+.ios-action-pill {
+  background-color: #2c2c2e;
+  color: #ffffff;
+  border: 0.5px solid rgba(255, 255, 255, 0.06);
+  transition: background-color 140ms ease;
+}
+
+.ios-action-pill:hover:not(:disabled) {
+  background-color: #363638;
 }
 
 .msg-surface {

@@ -1,5 +1,17 @@
 import { motion } from 'framer-motion';
-import { Bell, Calendar, HardDrive, LogOut, Mail, Mic, Palette, Plug, RefreshCw, Smartphone, Trash2, User, Volume2 } from 'lucide-react';
+import {
+  Bell,
+  Calendar,
+  ChevronRight,
+  HardDrive,
+  LogOut,
+  Mail,
+  Mic,
+  Plug,
+  RefreshCw,
+  Smartphone,
+  Volume2,
+} from 'lucide-react';
 import type { CharacterConfig } from '../hooks/useCharacterConfig';
 import type { SystemStatus } from '../types';
 import { AgentAvatar } from './AgentAvatar';
@@ -32,22 +44,63 @@ interface SettingsViewProps {
   onOpenCustomizer: () => void;
 }
 
-function StatusPill({ ok, label }: { ok: boolean; label: string }) {
+function ToggleSwitch({
+  checked,
+  disabled = false,
+  onToggle,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onToggle: () => void;
+}) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium ${
-        ok
-          ? 'bg-[#248A3D]/[0.12] dark:bg-[#30D158]/[0.18] text-[#248A3D] dark:text-[#30D158]'
-          : 'bg-[#FF9500]/[0.14] dark:bg-[#FF9F0A]/[0.18] text-[#B25E09] dark:text-[#FF9F0A]'
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={onToggle}
+      className={`apple-focus relative w-[46px] h-[27px] rounded-full transition-colors shrink-0 disabled:opacity-40 ${
+        checked ? 'bg-[#30D158]' : 'bg-white/[0.16]'
       }`}
     >
-      <span
-        className={`w-1.5 h-1.5 rounded-full ${
-          ok ? 'bg-[#248A3D] dark:bg-[#30D158]' : 'bg-[#FF9500] dark:bg-[#FF9F0A]'
+      <motion.span
+        layout
+        transition={{ type: 'spring', stiffness: 520, damping: 34 }}
+        className={`absolute top-[2.5px] w-[22px] h-[22px] rounded-full bg-white shadow-sm ${
+          checked ? 'left-[21.5px]' : 'left-[2.5px]'
         }`}
       />
-      {label}
-    </span>
+    </button>
+  );
+}
+
+/** Stacked miniature service icons mirroring the clean reference app cluster. */
+function GoogleAppsCluster({ active }: { active: boolean }) {
+  return (
+    <div className="flex items-center -space-x-1.5 shrink-0" aria-hidden="true">
+      <span
+        className={`w-[22px] h-[22px] rounded-[7px] flex items-center justify-center ring-1 ring-[#1C1C1E] ${
+          active ? 'bg-[#EA4335] text-white' : 'bg-[#2C2C2E] text-white/80'
+        }`}
+      >
+        <Mail className="w-3 h-3 stroke-[2.2]" />
+      </span>
+      <span
+        className={`w-[22px] h-[22px] rounded-[7px] flex items-center justify-center ring-1 ring-[#1C1C1E] ${
+          active ? 'bg-[#2C7DF7] text-white' : 'bg-[#323234] text-white/80'
+        }`}
+      >
+        <Calendar className="w-3 h-3 stroke-[2.2]" />
+      </span>
+      <span
+        className={`w-[22px] h-[22px] rounded-[7px] flex items-center justify-center ring-1 ring-[#1C1C1E] ${
+          active ? 'bg-[#30D158] text-white' : 'bg-[#3A3A3C] text-white/80'
+        }`}
+      >
+        <HardDrive className="w-3 h-3 stroke-[2.2]" />
+      </span>
+    </div>
   );
 }
 
@@ -81,306 +134,227 @@ export function SettingsView({
 
   return (
     <div
-      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 104px)' }}
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 96px)' }}
       className="flex-1 min-h-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pb-8"
     >
-      <div className="mx-auto w-full max-w-[600px] space-y-4">
-        <div className="px-1 pb-1">
-          <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-apple-label">
-            Configuración
-          </h1>
-          <p className="text-[13.5px] text-apple-secondary mt-0.5">
-            Personaliza tu compañero y tus herramientas MCP.
-          </p>
-        </div>
-
-        {/* Customize Companion */}
+      <div className="mx-auto w-full max-w-[540px] space-y-3.5">
+        {/* Profile / Companion Card (mirrors clean avatar + name + email + chevron card) */}
         <motion.button
           type="button"
           whileTap={{ scale: 0.99 }}
           onClick={onOpenCustomizer}
-          className="apple-focus w-full rounded-[24px] msg-surface p-5 flex items-center justify-between gap-4 text-left hover:brightness-[1.06] transition-all"
+          className="apple-focus w-full rounded-[26px] ios-group-card px-4 py-4 flex items-center justify-between gap-3.5 text-left active:bg-[#232325] transition-colors"
         >
-          <div className="flex items-center gap-3.5">
-            <AgentAvatar config={character} size="header" mood="idle" />
-            <div>
-              <h2 className="text-[14.5px] font-semibold text-apple-label">{displayName}</h2>
-              <p className="text-[12.5px] text-apple-secondary">
-                Cambiar nombre, forma, color, expresión y animaciones
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="shrink-0 flex items-center justify-center">
+              <AgentAvatar config={character} size="header" mood="idle" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-white leading-tight truncate">
+                {displayName}
+              </h2>
+              <p className="text-[13.5px] text-[#8E8E93] mt-0.5 truncate">
+                {userEmail}
               </p>
             </div>
           </div>
-          <span className="h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-label flex items-center gap-1.5 shrink-0">
-            <Palette className="w-3.5 h-3.5" />
-            <span>Editar</span>
-          </span>
+          <ChevronRight className="w-[18px] h-[18px] text-[#636366] shrink-0" />
         </motion.button>
 
-        {/* Subtle Sounds & Push Notifications */}
-        <section className="rounded-[24px] msg-surface p-5 space-y-4">
-          {/* Sonidos suaves */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-[12px] bg-white/[0.08] text-apple-label flex items-center justify-center">
-                <Volume2 className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-[14.5px] font-semibold text-apple-label">
-                  Sonidos suaves
-                </h2>
-                <p className="text-[12.5px] text-apple-secondary">
-                  Tonos discretos al enviar, responder y llamar
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={soundsEnabled}
-              onClick={onToggleSounds}
-              className={`apple-focus relative w-11 h-6 rounded-full transition-colors shrink-0 ${
-                soundsEnabled ? 'bg-apple-accent' : 'bg-white/20'
-              }`}
-            >
-              <motion.span
-                layout
-                transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm ${
-                  soundsEnabled ? 'left-[22px]' : 'left-0.5'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="border-t border-apple-hairline" />
-
-          {/* Reconocimiento de voz */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-[12px] bg-[#30D158]/[0.14] text-[#30D158] flex items-center justify-center">
-                <Mic className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-[14.5px] font-semibold text-apple-label">
-                  Reconocimiento de voz
-                </h2>
-                <p className="text-[12.5px] text-apple-secondary">
-                  {voiceProfileName
-                    ? `Voz registrada como ${voiceProfileName}`
-                    : 'Se pedirá al iniciar la próxima llamada'}
-                </p>
-              </div>
-            </div>
-            {voiceProfileName && (
-              <JellyButton
-                onClick={onResetVoiceProfile}
-                intensity="subtle"
-                className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-label shrink-0"
-              >
-                Repetir
-              </JellyButton>
-            )}
-          </div>
-
-          <div className="border-t border-apple-hairline" />
-
-          {/* Notificaciones Push */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-[12px] bg-[#FF9500]/[0.15] text-[#FF9F0A] flex items-center justify-center">
-                  <Bell className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-[14.5px] font-semibold text-apple-label">
-                    Notificaciones push
-                  </h2>
-                  <p className="text-[12.5px] text-apple-secondary">
-                    {pushSupported
-                      ? 'Avisar al terminar búsquedas en segundo plano'
-                      : 'Añade la app a la pantalla de inicio para usarlas'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={pushEnabled}
-                disabled={!pushSupported || pushBusy}
-                onClick={onTogglePush}
-                className={`apple-focus relative w-11 h-6 rounded-full transition-colors shrink-0 disabled:opacity-40 ${
-                  pushEnabled ? 'bg-apple-accent' : 'bg-white/20'
-                }`}
-              >
-                <motion.span
-                  layout
-                  transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm ${
-                    pushEnabled ? 'left-[22px]' : 'left-0.5'
-                  }`}
-                />
-              </button>
-            </div>
-            {pushError && (
-              <p className="text-[12px] text-[#FF453A] pl-12">{pushError}</p>
-            )}
-          </div>
-        </section>
-
-        {/* Connected Accounts (Per-User OAuth MCP: Google Gmail · Calendar · Drive) */}
-        <section className="rounded-[24px] msg-surface p-5 space-y-3.5">
-          <div className="flex items-center justify-between gap-3">
+        {/* Google Workspace OAuth Card */}
+        <section className="rounded-[26px] ios-group-card overflow-hidden">
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-[14.5px] font-semibold text-apple-label">
+              <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-white">
                 Google Workspace
-              </h2>
-              <p className="text-[12.5px] text-apple-secondary truncate">
+              </h3>
+              <p className="text-[12.5px] text-[#8E8E93] truncate mt-0.5">
                 {googleEmail
-                  ? `Conectado como ${googleEmail}`
+                  ? googleEmail
                   : googleConfigured
-                    ? 'Gmail, Calendar y Drive · solo en tu dispositivo'
-                    : 'Configura GOOGLE_OAUTH_CLIENT_ID y SECRET en el servidor'}
+                    ? 'Gmail, Calendar y Drive'
+                    : 'Configura OAuth en el servidor'}
               </p>
             </div>
-            {googleEmail ? (
-              <JellyButton
-                onClick={onDisconnectGoogle}
-                intensity="subtle"
-                className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-[#FF453A] shrink-0"
-              >
-                Desconectar
-              </JellyButton>
-            ) : (
-              <JellyButton
-                onClick={onConnectGoogle}
-                disabled={googleBusy || !googleConfigured}
-                intensity="bouncy"
-                className="apple-focus h-8 px-3.5 rounded-full bg-white text-black text-[12px] font-semibold shrink-0 disabled:opacity-40"
-              >
-                {googleBusy ? 'Abriendo…' : 'Conectar'}
-              </JellyButton>
-            )}
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] text-[11.5px] text-white/80">
-              <Mail className="w-3.5 h-3.5" />
-              Gmail
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] text-[11.5px] text-white/80">
-              <Calendar className="w-3.5 h-3.5" />
-              Calendar
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] text-[11.5px] text-white/80">
-              <HardDrive className="w-3.5 h-3.5" />
-              Drive
-            </span>
-            {googleEmail && <StatusPill ok label="Activo" />}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <GoogleAppsCluster active={Boolean(googleEmail)} />
+              {googleEmail ? (
+                <JellyButton
+                  onClick={onDisconnectGoogle}
+                  intensity="subtle"
+                  className="apple-focus h-8 px-3.5 rounded-full ios-action-pill text-[13px] font-medium text-[#FF453A]"
+                >
+                  Salir
+                </JellyButton>
+              ) : (
+                <JellyButton
+                  onClick={onConnectGoogle}
+                  disabled={googleBusy || !googleConfigured}
+                  intensity="bouncy"
+                  className="apple-focus h-8 px-4 rounded-full ios-action-pill text-[13.5px] font-medium disabled:opacity-40"
+                >
+                  {googleBusy ? 'Abriendo…' : 'Conectar'}
+                </JellyButton>
+              )}
+            </div>
           </div>
           {googleError && (
-            <p className="text-[12px] text-[#FF453A]">{googleError}</p>
+            <div className="px-4 pb-3 text-[12px] text-[#FF453A]">{googleError}</div>
           )}
         </section>
 
-        {/* Device-local Private Memory (zero PC/server storage) */}
-        <section className="rounded-[24px] msg-surface p-5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-[12px] bg-[#0A84FF]/[0.14] text-[#0A84FF] flex items-center justify-center">
-                <Smartphone className="w-4 h-4" />
+        {/* Main Grouped Settings Card (monochrome outline icons + indented hairlines) */}
+        <section className="rounded-[26px] ios-group-card overflow-hidden">
+          {/* Reconocimiento de voz */}
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <Mic className="w-[21px] h-[21px] text-white stroke-[1.7] shrink-0" />
+              <span className="text-[16px] font-normal tracking-[-0.01em] text-white truncate">
+                Reconocimiento de voz
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[14px] text-[#8E8E93]">
+                {voiceProfileName || 'Pendiente'}
+              </span>
+              {voiceProfileName && (
+                <JellyButton
+                  onClick={onResetVoiceProfile}
+                  intensity="subtle"
+                  className="apple-focus h-7 px-3 rounded-full ios-action-pill text-[12.5px] font-medium"
+                >
+                  Repetir
+                </JellyButton>
+              )}
+            </div>
+          </div>
+
+          <div className="ml-[51px] border-t border-white/[0.07]" />
+
+          {/* Sonidos suaves */}
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <Volume2 className="w-[21px] h-[21px] text-white stroke-[1.7] shrink-0" />
+              <span className="text-[16px] font-normal tracking-[-0.01em] text-white truncate">
+                Sonidos suaves
+              </span>
+            </div>
+            <ToggleSwitch checked={soundsEnabled} onToggle={onToggleSounds} />
+          </div>
+
+          <div className="ml-[51px] border-t border-white/[0.07]" />
+
+          {/* Notificaciones push */}
+          <div className="px-4 py-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <Bell className="w-[21px] h-[21px] text-white stroke-[1.7] shrink-0" />
+                <span className="text-[16px] font-normal tracking-[-0.01em] text-white truncate">
+                  Notificaciones push
+                </span>
               </div>
-              <div>
-                <h2 className="text-[14.5px] font-semibold text-apple-label">
-                  Memoria en este dispositivo
-                </h2>
-                <p className="text-[12.5px] text-apple-secondary">
-                  {memoryCount === 0
-                    ? 'Sin recuerdos guardados aún'
-                    : `${memoryCount} ${memoryCount === 1 ? 'recuerdo guardado' : 'recuerdos guardados'} solo aquí`}
-                </p>
+              <ToggleSwitch
+                checked={pushEnabled}
+                disabled={!pushSupported || pushBusy}
+                onToggle={onTogglePush}
+              />
+            </div>
+            {pushError && (
+              <p className="pl-[35px] text-[12px] text-[#FF453A]">{pushError}</p>
+            )}
+          </div>
+
+          <div className="ml-[51px] border-t border-white/[0.07]" />
+
+          {/* Memoria local */}
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <Smartphone className="w-[21px] h-[21px] text-white stroke-[1.7] shrink-0" />
+              <span className="text-[16px] font-normal tracking-[-0.01em] text-white truncate">
+                Memoria local
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[14px] text-[#8E8E93] tabular-nums">
+                {memoryCount === 0
+                  ? 'Vacía'
+                  : `${memoryCount} ${memoryCount === 1 ? 'dato' : 'datos'}`}
+              </span>
+              {memoryCount > 0 && (
+                <JellyButton
+                  onClick={onClearMemory}
+                  intensity="subtle"
+                  className="apple-focus h-7 px-3 rounded-full ios-action-pill text-[12.5px] font-medium text-[#FF453A]"
+                >
+                  Borrar
+                </JellyButton>
+              )}
+            </div>
+          </div>
+
+          <div className="ml-[51px] border-t border-white/[0.07]" />
+
+          {/* Herramientas MCP */}
+          <div className="px-4 py-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <Plug className="w-[21px] h-[21px] text-white stroke-[1.7] shrink-0" />
+                <span className="text-[16px] font-normal tracking-[-0.01em] text-white truncate">
+                  Servidores MCP
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[14px] text-[#8E8E93] tabular-nums">
+                  {status
+                    ? `${status.mcp.connected_count}/${status.mcp.server_count}`
+                    : '—'}
+                </span>
+                <JellyButton
+                  onClick={onReloadMcp}
+                  disabled={reloadingMcp}
+                  intensity="subtle"
+                  className="apple-focus h-7 px-3 rounded-full ios-action-pill text-[12.5px] font-medium flex items-center gap-1 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${reloadingMcp ? 'animate-spin' : ''}`} />
+                  <span>Recargar</span>
+                </JellyButton>
               </div>
             </div>
-            {memoryCount > 0 && (
-              <JellyButton
-                onClick={onClearMemory}
-                intensity="normal"
-                maxPull={10}
-                pressScale={1.08}
-                className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-[#FF453A] flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3 h-3" />
-                <span>Borrar</span>
-              </JellyButton>
+
+            {status?.mcp.servers && status.mcp.servers.length > 0 && (
+              <div className="pl-[35px] space-y-1.5 pt-1">
+                {status.mcp.servers.map((srv) => (
+                  <div
+                    key={srv.name}
+                    className="flex items-center justify-between gap-2 text-[13px]"
+                  >
+                    <span className="text-white/80 truncate">{srv.name}</span>
+                    <span
+                      className={`text-[12px] font-medium ${
+                        srv.status === 'connected' ? 'text-[#30D158]' : 'text-[#FF9F0A]'
+                      }`}
+                    >
+                      {srv.status === 'connected' ? `${srv.tools_count} tools` : 'Error'}
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </section>
 
-        {/* MCP Servers */}
-        <section className="rounded-[24px] msg-surface p-5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-[12px] bg-[#248A3D]/[0.12] dark:bg-[#30D158]/[0.18] text-[#248A3D] dark:text-[#30D158] flex items-center justify-center">
-                <Plug className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-[14.5px] font-semibold text-apple-label">Herramientas MCP</h2>
-                <p className="text-[12.5px] text-apple-secondary">
-                  {status
-                    ? `${status.mcp.connected_count}/${status.mcp.server_count} conectados · ${status.mcp.total_tools} activas`
-                    : '—'}
-                </p>
-              </div>
-            </div>
-            <JellyButton
-              onClick={onReloadMcp}
-              disabled={reloadingMcp}
-              intensity="normal"
-              maxPull={10}
-              pressScale={1.08}
-              className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-label flex items-center gap-1.5 disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3 h-3 ${reloadingMcp ? 'animate-spin' : ''}`} />
-              <span>Recargar</span>
-            </JellyButton>
-          </div>
-
-          {status?.mcp.servers && status.mcp.servers.length > 0 && (
-            <div className="mt-4 pt-3.5 border-t border-apple-hairline space-y-2.5">
-              {status.mcp.servers.map((srv) => (
-                <div key={srv.name} className="flex items-center justify-between gap-2 text-[12.5px]">
-                  <span className="font-medium text-apple-label truncate">{srv.name}</span>
-                  <StatusPill
-                    ok={srv.status === 'connected'}
-                    label={srv.status === 'connected' ? `${srv.tools_count} tools` : 'Error'}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Active Account & Sign Out */}
-        <section className="rounded-[24px] msg-surface p-5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-[12px] bg-white/[0.08] text-apple-label flex items-center justify-center shrink-0">
-                <User className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-[14.5px] font-semibold text-apple-label">Cuenta</h2>
-                <p className="text-[12.5px] text-apple-secondary truncate">{userEmail}</p>
-              </div>
-            </div>
-            <JellyButton
-              onClick={onLogout}
-              intensity="normal"
-              maxPull={10}
-              pressScale={1.08}
-              className="apple-focus h-8 px-3 rounded-full liquid-glass-pill text-[12px] font-medium text-apple-label flex items-center gap-1.5 shrink-0"
-            >
-              <LogOut className="w-3 h-3" />
-              <span>Salir</span>
-            </JellyButton>
-          </div>
+        {/* Sign Out Card */}
+        <section className="rounded-[26px] ios-group-card overflow-hidden">
+          <button
+            type="button"
+            onClick={onLogout}
+            className="apple-focus w-full px-4 py-3.5 flex items-center gap-3.5 text-left active:bg-[#232325] transition-colors"
+          >
+            <LogOut className="w-[21px] h-[21px] text-[#FF453A] stroke-[1.7] shrink-0" />
+            <span className="text-[16px] font-normal tracking-[-0.01em] text-[#FF453A]">
+              Cerrar sesión
+            </span>
+          </button>
         </section>
       </div>
     </div>

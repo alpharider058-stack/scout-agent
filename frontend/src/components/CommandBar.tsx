@@ -448,8 +448,8 @@ export function CommandBar({
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={handleDrop}
-            className={`liquid-glass rounded-[30px] pl-2 pr-2 py-2 transition-all focus-within:ring-2 focus-within:ring-apple-accent/25 ${
-              dragging ? 'ring-2 ring-apple-accent/60' : ''
+            className={`liquid-glass rounded-[28px] pl-1.5 pr-1.5 py-1.5 transition-all focus-within:ring-1 focus-within:ring-white/20 ${
+              dragging ? 'ring-2 ring-[#2C7DF7]/70' : ''
             }`}
           >
             {/* Attachment Preview Strip */}
@@ -513,7 +513,7 @@ export function CommandBar({
               )}
             </AnimatePresence>
 
-            <div className="flex items-end gap-2">
+            <div className="flex items-end gap-1.5">
               <JellyButton
                 onClick={() => setMenuOpen((prev) => !prev)}
                 disabled={isRunning}
@@ -521,10 +521,10 @@ export function CommandBar({
                 intensity="subtle"
                 maxPull={8}
                 pressScale={1.08}
-                className="apple-focus shrink-0 w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white/85 flex items-center justify-center transition-colors disabled:opacity-40"
+                className="apple-focus shrink-0 w-9 h-9 rounded-full hover:bg-white/[0.08] text-white/75 flex items-center justify-center transition-colors disabled:opacity-40"
               >
                 <Plus
-                  className={`w-5 h-5 transition-transform duration-200 ${
+                  className={`w-[21px] h-[21px] stroke-[1.9] transition-transform duration-200 ${
                     menuOpen ? 'rotate-45' : ''
                   }`}
                 />
@@ -554,7 +554,7 @@ export function CommandBar({
                 }}
                 onKeyDown={handleKeyDown}
                 placeholder={placeholder}
-                className="flex-1 resize-none bg-transparent py-2 text-[16px] leading-[1.4] text-apple-label placeholder:text-apple-tertiary focus:outline-none apple-scroll"
+                className="flex-1 resize-none bg-transparent py-1.5 text-[16px] leading-[1.4] text-white placeholder:text-[#8E8E93] focus:outline-none apple-scroll"
               />
 
               {isRunning ? (
@@ -565,9 +565,9 @@ export function CommandBar({
                   intensity="bouncy"
                   maxPull={12}
                   pressScale={1.12}
-                  className="apple-focus shrink-0 w-10 h-10 rounded-full bg-[#D70015] dark:bg-[#FF453A] text-white flex items-center justify-center shadow-apple-sm disabled:opacity-60"
+                  className="apple-focus shrink-0 w-9 h-9 rounded-full bg-[#FF453A] text-white flex items-center justify-center disabled:opacity-60"
                 >
-                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <Square className="w-3 h-3 fill-current" />
                 </JellyButton>
               ) : (
                 <JellyButton
@@ -584,9 +584,9 @@ export function CommandBar({
                   intensity="bouncy"
                   maxPull={12}
                   pressScale={1.12}
-                  className="apple-focus shrink-0 w-10 h-10 rounded-full bg-apple-accent text-white flex items-center justify-center shadow-apple-sm disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="apple-focus shrink-0 w-9 h-9 rounded-full bg-[#2C7DF7] text-white flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed"
                 >
-                  <ArrowUp className="w-5 h-5 stroke-[2.3]" />
+                  <ArrowUp className="w-[18px] h-[18px] stroke-[2.3]" />
                 </JellyButton>
               )}
             </div>

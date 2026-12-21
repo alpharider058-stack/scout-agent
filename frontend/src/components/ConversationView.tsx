@@ -115,15 +115,23 @@ function resolveWorkingState(
   return { label: 'Procesando…', mood: 'thinking' };
 }
 
+function formatClock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+}
+
 function TurnItem({
   turn,
   isLatest,
+  showTimestamp,
   globalStatus,
   character,
   onOpenImage,
 }: {
   turn: ConversationTurn;
   isLatest: boolean;
+  showTimestamp: boolean;
   globalStatus: AgentStatus;
   character: CharacterConfig;
   onOpenImage: (src: string) => void;
@@ -135,6 +143,7 @@ function TurnItem({
     typeof turn.finalEvent?.payload?.image === 'string'
       ? (turn.finalEvent.payload.image as string)
       : null;
+  const hasTable = Boolean(turn.finalEvent?.detail && /\n\|.+\|/.test(`\n${turn.finalEvent.detail}`));
 
   // Track whether this turn transitioned live from generating -> image ready
   // so history items loaded on startup stay crisp without replaying the reveal.
@@ -143,16 +152,26 @@ function TurnItem({
     wasGeneratingRef.current = true;
   }
   const shouldAnimateReveal = Boolean(generatedImage && wasGeneratingRef.current);
+  const clockLabel = showTimestamp ? formatClock(turn.userTime) : '';
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-      className="space-y-3.5"
+      className="space-y-2.5"
     >
-      {/* User Prompt Bubble + Attachments */}
-      <div className="flex flex-col items-end gap-2">
+      {/* Subtle centered timestamp divider (matches iMessage / reference app) */}
+      {clockLabel && (
+        <div className="pt-1 pb-1.5 text-center">
+          <span className="text-[11.5px] font-medium text-[#8E8E93] tabular-nums">
+            {clockLabel}
+          </span>
+        </div>
+      )}
+
+      {/* User Prompt Bubble (iOS blue capsule) + Attachments */}
+      <div className="flex flex-col items-end gap-1.5">
         {turn.attachments.length > 0 && (
           <div className="flex flex-wrap justify-end gap-2 max-w-[85%] sm:max-w-[72%]">
             {turn.attachments.map((att, idx) =>
@@ -161,7 +180,7 @@ function TurnItem({
                   key={att.id || `${att.name}-${idx}`}
                   type="button"
                   onClick={() => onOpenImage(att.preview!)}
-                  className="apple-focus block overflow-hidden rounded-[18px] border border-white/10 bg-[#1C1C1E] cursor-zoom-in"
+                  className="apple-focus block overflow-hidden rounded-[20px] bg-[#1C1C1E] cursor-zoom-in"
                   aria-label={`Ampliar ${att.name}`}
                 >
                   <img
@@ -173,25 +192,30 @@ function TurnItem({
               ) : (
                 <div
                   key={att.id || `${att.name}-${idx}`}
-                  className="msg-surface rounded-[16px] px-3 py-2 flex items-center gap-2 max-w-[220px]"
+                  className="user-bubble rounded-[18px] px-3.5 py-2 flex items-center gap-2 max-w-[220px]"
                 >
                   {att.kind === 'video' ? (
-                    <Film className="w-4 h-4 text-white/80 shrink-0" />
+                    <Film className="w-4 h-4 text-white/90 shrink-0" />
                   ) : att.kind === 'audio' ? (
-                    <AudioLines className="w-4 h-4 text-white/80 shrink-0" />
+                    <AudioLines className="w-4 h-4 text-white/90 shrink-0" />
                   ) : (
-                    <FileText className="w-4 h-4 text-white/80 shrink-0" />
+                    <FileText className="w-4 h-4 text-white/90 shrink-0" />
                   )}
-                  <span className="text-[12.5px] text-white/90 truncate">{att.name}</span>
+                  <span className="text-[13px] font-medium text-white truncate">{att.name}</span>
                 </div>
               ),
             )}
           </div>
         )}
         {turn.userText && (
-          <div className="msg-surface max-w-[82%] sm:max-w-[70%] rounded-[22px] rounded-br-[8px] px-4 py-2.5 text-[14.5px] leading-[1.5]">
+          <div className="user-bubble max-w-[82%] sm:max-w-[70%] rounded-[22px] rounded-br-[6px] px-4 py-2.5 text-[15.5px] leading-[1.38] tracking-[-0.008em]">
             {turn.userText}
           </div>
+        )}
+        {isLatest && turn.finalEvent && (
+          <span className="pr-1 text-[11px] font-medium text-[#8E8E93] leading-none">
+            Leído
+          </span>
         )}
       </div>
 
@@ -230,16 +254,16 @@ function TurnItem({
         )}
       </AnimatePresence>
 
-      {/* Final Answer Card (text/tables and/or generated image) */}
+      {/* Final Answer Bubble (matte dark graphite, iMessage rounded corner) */}
       {turn.finalEvent && (
         <motion.div
-          initial={generatedImage ? { opacity: 1 } : { opacity: 0, y: 10 }}
+          initial={generatedImage ? { opacity: 1 } : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-          className="w-full"
+          className="flex justify-start"
         >
           {generatedImage ? (
-            <div className="space-y-2.5 max-w-full">
+            <div className="space-y-2 max-w-full">
               <GeneratedImageReveal
                 src={generatedImage}
                 alt={turn.userText}
@@ -247,13 +271,17 @@ function TurnItem({
                 onClick={() => onOpenImage(generatedImage)}
               />
               {turn.finalEvent.detail && (
-                <p className="px-1 text-[13.5px] text-white/75">
+                <p className="px-1.5 text-[13.5px] text-[#8E8E93]">
                   {turn.finalEvent.detail}
                 </p>
               )}
             </div>
           ) : (
-            <div className="msg-surface rounded-[24px] px-5 py-4 sm:px-6 sm:py-5">
+            <div
+              className={`assistant-bubble rounded-[22px] rounded-bl-[6px] px-4 py-3 sm:px-5 sm:py-3.5 ${
+                hasTable ? 'w-full' : 'max-w-[88%] sm:max-w-[78%]'
+              }`}
+            >
               <CleanMarkdown content={turn.finalEvent.detail} />
             </div>
           )}
@@ -267,7 +295,7 @@ function TurnItem({
           animate={{ opacity: 1, y: 0 }}
           className="w-full"
         >
-          <div className="msg-surface rounded-[20px] px-5 py-3.5 text-[13.5px] text-[#FF453A]">
+          <div className="assistant-bubble inline-block max-w-[88%] rounded-[22px] rounded-bl-[6px] px-4 py-3 text-[14.5px] text-[#FF453A]">
             {stripRawSymbols(turn.errorEvent.detail)}
           </div>
         </motion.div>
@@ -302,17 +330,25 @@ export function ConversationView({
         style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 104px)' }}
         className="flex-1 min-h-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pb-3"
       >
-        <div className="mx-auto w-full max-w-[760px] min-h-full flex flex-col justify-end space-y-5">
-          {turns.map((turn, idx) => (
-            <TurnItem
-              key={turn.id}
-              turn={turn}
-              isLatest={idx === turns.length - 1}
-              globalStatus={status}
-              character={character}
-              onOpenImage={setPreviewImage}
-            />
-          ))}
+        <div className="mx-auto w-full max-w-[760px] min-h-full flex flex-col justify-end space-y-4">
+          {turns.map((turn, idx) => {
+            const prev = idx > 0 ? turns[idx - 1] : null;
+            const showTimestamp =
+              !prev ||
+              Math.abs(new Date(turn.userTime).getTime() - new Date(prev.userTime).getTime()) >
+                3 * 60 * 1000;
+            return (
+              <TurnItem
+                key={turn.id}
+                turn={turn}
+                isLatest={idx === turns.length - 1}
+                showTimestamp={showTimestamp}
+                globalStatus={status}
+                character={character}
+                onOpenImage={setPreviewImage}
+              />
+            );
+          })}
           <div ref={bottomRef} />
         </div>
       </div>
