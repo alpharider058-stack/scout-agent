@@ -28,6 +28,7 @@ from .models import AgentEvent, BrowserFrame, MCPToolInfo
 from .obsidian_service import ObsidianService
 from .push_service import PushService
 from .skills_service import SkillsService
+from .web_search import fast_web_search_answer, is_interactive_browser_task
 from .ws_manager import WebSocketManager
 
 logger = logging.getLogger(__name__)
@@ -649,12 +650,24 @@ class AgentService:
         memory_context: Optional[List[str]] = None,
         max_steps: int = 12,
     ) -> str:
-        """Execute a headless browser-use web task directly for Gemini 4 Live tool calls.
+        """Execute a web task for Gemini 4 Live tool calls.
 
-        Does NOT write any personal data to disk. Returns clean Markdown text/tables.
+        Uses ultra-fast zero-Chromium live search by default (0 MB RAM, 1-3s,
+        never hits Render CDP timeouts), reserving Playwright only for genuinely
+        interactive tasks — with automatic fallback if Chromium CDP is slow.
         """
-        if not self.settings.nvidia_key_configured:
-            return "NVIDIA_API_KEY no está configurada para navegar por la web."
+        if not self.settings.nvidia_key_configured and not self.settings.fallback_configured:
+            return "No hay ninguna API key configurada para buscar en la web."
+
+        if not is_interactive_browser_task(task):
+            try:
+                return await fast_web_search_answer(
+                    settings=self.settings,
+                    task=task,
+                    memory_context=memory_context,
+                )
+            except Exception as exc:
+                logger.warning("Fast web search failed (%s), falling back to Chromium.", exc)
 
         profile = self._build_fast_browser_profile(headless=True)
         session = BrowserSession(browser_profile=profile)
@@ -697,7 +710,15 @@ class AgentService:
             result = str(history.final_result() or "").strip() if history else ""
             return result or "No se encontró información concreta en la web para esa búsqueda."
         except Exception as exc:
-            return f"No se pudo completar la búsqueda web: {exc}"
+            logger.warning("Chromium web tool failed (%s); falling back to fast live search.", exc)
+            try:
+                return await fast_web_search_answer(
+                    settings=self.settings,
+                    task=task,
+                    memory_context=memory_context,
+                )
+            except Exception as fb_exc:
+                return f"No se pudo completar la búsqueda web: {fb_exc}"
         finally:
             try:
                 await asyncio.wait_for(session.stop(), timeout=5.0)
@@ -1188,6 +1209,35 @@ class AgentService:
                 )
             )
 
+            # Fast zero-Chromium live search for non-interactive queries (prices, news, comparisons)
+            if not is_interactive_browser_task(task):
+                try:
+                    search_reply = await fast_web_search_answer(
+                        settings=self.settings,
+                        task=task,
+                        memory_context=memory_context,
+                        recent_history=recent_history,
+                    )
+                    if self._stop_requested:
+                        await ws.set_status("idle")
+                        return
+                    await ws.emit_event(
+                        AgentEvent(
+                            kind="final",
+                            title="Respuesta",
+                            detail=search_reply,
+                        )
+                    )
+                    await ws.set_status("completed")
+                    if self.push is not None:
+                        await self.push.notify_all(
+                            title="Búsqueda completada",
+                            body=task[:110],
+                        )
+                    return
+                except Exception as search_exc:
+                    logger.warning("Fast live search warning (%s); trying Chromium.", search_exc)
+
             # 1) Resolve Skills (explicit + @mentions + auto-match)
             active_skills, auto_loaded = self.skills.resolve_active_skills(
                 task_text=task,
@@ -1455,6 +1505,32 @@ class AgentService:
             await ws.set_status("idle")
             raise
         except Exception as exc:
+            err_lower = str(exc).lower()
+            is_cdp_or_browser = any(
+                tok in err_lower
+                for tok in ("cdp", "connect() timed out", "devtools", "unresponsive", "browser", "playwright", "chromium", "target closed")
+            )
+            if is_cdp_or_browser and not self._stop_requested:
+                logger.warning("Chromium CDP failed (%s); auto-falling back to fast live search.", exc)
+                try:
+                    fallback_reply = await fast_web_search_answer(
+                        settings=self.settings,
+                        task=task,
+                        memory_context=memory_context,
+                        recent_history=recent_history,
+                    )
+                    await ws.emit_event(
+                        AgentEvent(
+                            kind="final",
+                            title="Respuesta",
+                            detail=fallback_reply,
+                        )
+                    )
+                    await ws.set_status("completed")
+                    return
+                except Exception as fb_exc:
+                    logger.warning("Fallback live search also failed: %s", fb_exc)
+
             logger.exception("Agent execution failed")
             await ws.emit_event(
                 AgentEvent(

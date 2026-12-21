@@ -407,34 +407,37 @@ export function CommandBar({
           <AnimatePresence>
             {menuOpen && (
               <motion.div
-                initial={{ opacity: 0, y: 10, scale: 0.94 }}
+                initial={{ opacity: 0, y: 12, scale: 0.86 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.95 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                className="absolute left-0 bottom-full mb-2.5 z-30 min-w-[196px] rounded-[22px] bg-[#1C1C1E]/95 backdrop-blur-xl border border-white/12 p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.65)]"
+                exit={{ opacity: 0, y: 8, scale: 0.88 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                style={{ transformOrigin: 'bottom left' }}
+                className="absolute left-0 bottom-full mb-3 z-30 min-w-[208px] rounded-[24px] bg-[#242428]/88 backdrop-blur-2xl border border-white/[0.14] py-1.5 shadow-[0_22px_56px_rgba(0,0,0,0.72),inset_0_0.5px_0_rgba(255,255,255,0.2)] overflow-hidden"
               >
                 <button
                   type="button"
                   onClick={() => mediaInputRef.current?.click()}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[16px] text-[14px] font-medium text-white hover:bg-white/10 active:bg-white/15 transition-colors text-left"
+                  className="w-full flex items-center gap-3.5 px-4 py-3 text-[15px] font-normal text-white hover:bg-white/[0.08] active:bg-white/[0.14] transition-colors text-left"
                 >
-                  <ImageIcon className="w-[18px] h-[18px] text-white/80 shrink-0" />
+                  <ImageIcon className="w-[19px] h-[19px] text-white stroke-[1.7] shrink-0" />
                   <span>Foto o vídeo</span>
                 </button>
+                <div className="mx-4 border-t border-white/[0.08]" />
                 <button
                   type="button"
                   onClick={() => audioInputRef.current?.click()}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[16px] text-[14px] font-medium text-white hover:bg-white/10 active:bg-white/15 transition-colors text-left"
+                  className="w-full flex items-center gap-3.5 px-4 py-3 text-[15px] font-normal text-white hover:bg-white/[0.08] active:bg-white/[0.14] transition-colors text-left"
                 >
-                  <AudioLines className="w-[18px] h-[18px] text-white/80 shrink-0" />
+                  <AudioLines className="w-[19px] h-[19px] text-white stroke-[1.7] shrink-0" />
                   <span>Audio</span>
                 </button>
+                <div className="mx-4 border-t border-white/[0.08]" />
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[16px] text-[14px] font-medium text-white hover:bg-white/10 active:bg-white/15 transition-colors text-left"
+                  className="w-full flex items-center gap-3.5 px-4 py-3 text-[15px] font-normal text-white hover:bg-white/[0.08] active:bg-white/[0.14] transition-colors text-left"
                 >
-                  <FileText className="w-[18px] h-[18px] text-white/80 shrink-0" />
+                  <FileText className="w-[19px] h-[19px] text-white stroke-[1.7] shrink-0" />
                   <span>Archivo</span>
                 </button>
               </motion.div>
