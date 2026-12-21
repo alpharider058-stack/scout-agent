@@ -35,8 +35,20 @@ class Settings(BaseSettings):
     )
     use_vision: bool = Field(default=False, alias="USE_VISION")
     llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
-    llm_timeout_seconds: float = Field(default=90.0, alias="LLM_TIMEOUT_SECONDS")
-    llm_max_retries: int = Field(default=3, alias="LLM_MAX_RETRIES")
+    llm_timeout_seconds: float = Field(default=45.0, alias="LLM_TIMEOUT_SECONDS")
+    llm_max_retries: int = Field(default=2, alias="LLM_MAX_RETRIES")
+
+    # Automatic fallback LLM (e.g. NVIDIA NIM Nemotron when primary Gemini quota runs out)
+    fallback_api_key: str = Field(default="", alias="FALLBACK_API_KEY")
+    fallback_base_url: str = Field(
+        default="https://integrate.api.nvidia.com/v1",
+        alias="FALLBACK_BASE_URL",
+    )
+    fallback_model: str = Field(
+        default="nvidia/nemotron-3.5-super-vl-120b-a12b",
+        alias="FALLBACK_MODEL",
+    )
+    fallback_cooldown_seconds: float = Field(default=60.0, alias="FALLBACK_COOLDOWN_SECONDS")
 
     # Gemini Live API (Real-time voice call)
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
@@ -66,17 +78,17 @@ class Settings(BaseSettings):
     # Agent execution limits
     agent_max_steps: int = Field(default=30, alias="AGENT_MAX_STEPS")
     agent_step_timeout_seconds: float = Field(default=120.0, alias="AGENT_STEP_TIMEOUT_SECONDS")
-    agent_max_actions_per_step: int = Field(default=8, alias="AGENT_MAX_ACTIONS_PER_STEP")
+    agent_max_actions_per_step: int = Field(default=10, alias="AGENT_MAX_ACTIONS_PER_STEP")
     agent_enable_planning: bool = Field(default=False, alias="AGENT_ENABLE_PLANNING")
-    agent_flash_mode: bool = Field(default=False, alias="AGENT_FLASH_MODE")
+    agent_flash_mode: bool = Field(default=True, alias="AGENT_FLASH_MODE")
 
     # Browser / Playwright settings
     browser_headless: bool = Field(default=True, alias="BROWSER_HEADLESS")
     browser_viewport_width: int = Field(default=1280, alias="BROWSER_VIEWPORT_WIDTH")
     browser_viewport_height: int = Field(default=800, alias="BROWSER_VIEWPORT_HEIGHT")
-    browser_min_page_load_wait: float = Field(default=0.05, alias="BROWSER_MIN_PAGE_LOAD_WAIT")
-    browser_network_idle_wait: float = Field(default=0.15, alias="BROWSER_NETWORK_IDLE_WAIT")
-    browser_wait_between_actions: float = Field(default=0.02, alias="BROWSER_WAIT_BETWEEN_ACTIONS")
+    browser_min_page_load_wait: float = Field(default=0.02, alias="BROWSER_MIN_PAGE_LOAD_WAIT")
+    browser_network_idle_wait: float = Field(default=0.08, alias="BROWSER_NETWORK_IDLE_WAIT")
+    browser_wait_between_actions: float = Field(default=0.01, alias="BROWSER_WAIT_BETWEEN_ACTIONS")
     browser_auto_dismiss_cookies: bool = Field(default=True, alias="BROWSER_AUTO_DISMISS_COOKIES")
     browser_stream_screenshots: bool = Field(default=False, alias="BROWSER_STREAM_SCREENSHOTS")
     screenshot_quality: int = Field(default=60, alias="SCREENSHOT_QUALITY")
@@ -155,6 +167,11 @@ class Settings(BaseSettings):
     def gemini_key_configured(self) -> bool:
         key = self.gemini_api_key.strip()
         return bool(key) and not key.startswith("YOUR_")
+
+    @property
+    def fallback_configured(self) -> bool:
+        key = self.fallback_api_key.strip()
+        return bool(key) and not key.startswith("nvapi-your-")
 
     @property
     def google_oauth_configured(self) -> bool:

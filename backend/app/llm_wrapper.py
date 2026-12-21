@@ -1,11 +1,13 @@
-"""NVIDIA NIM LLM adapter wrapping langchain-openai's ChatOpenAI for browser-use.
+"""Primary (Gemini) + automatic fallback (NVIDIA NIM Nemotron) LLM adapter.
 
-Implements browser-use's BaseChatModel protocol while honoring:
-- base_url: https://integrate.api.nvidia.com/v1
-- model: qwen/Qwen4-35B-A3B (configurable via .env)
-- api_key: NVIDIA_API_KEY
-- Automatic retries with exponential backoff on rate limits (429) and transient timeouts
-- Resilient JSON/structured-output parsing for OpenAI-compatible NIM endpoints
+Implements browser-use's BaseChatModel protocol with a shared self-healing
+circuit breaker:
+- Always uses the primary model (Gemini 3.5 Flash Lite) when available.
+- On quota exhaustion, rate limits (429 / RESOURCE_EXHAUSTED), or transient
+  outages, immediately fails over to the backup model (NVIDIA Nemotron) for a
+  short cooldown window without failing the user's request.
+- As soon as the cooldown elapses, automatically probes the primary model
+  again and switches right back to Gemini when it recovers.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import Any, List, Optional, Type, TypeVar
 
 from browser_use.llm.base import BaseChatModel
@@ -42,6 +45,136 @@ T = TypeVar("T", bound=BaseModel)
 
 _CODE_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 _THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_RETRY_AFTER_RE = re.compile(r"retry(?:\s+after|\s+in)?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
+
+# Shared module-level circuit breaker so ALL services (router, chat, browser-use)
+# switch cleanly from Gemini -> Nemotron on quota exhaustion and back automatically.
+_primary_cooldown_until: float = 0.0
+_active_provider_label: str = "primary"
+
+
+def is_quota_or_unavailable_error(exc: Exception) -> bool:
+    """Detect quota exhaustion, rate limits (429), billing limits, or transient provider outages."""
+    msg = str(exc).lower()
+    ename = type(exc).__name__.lower()
+    if "ratelimit" in ename or "resourceexhausted" in ename:
+        return True
+    tokens = (
+        "429",
+        "resource_exhausted",
+        "quota",
+        "rate limit",
+        "rate_limit",
+        "too many requests",
+        "exceeded your current quota",
+        "billing",
+        "503",
+        "502",
+        "504",
+        "overloaded",
+        "temporarily unavailable",
+        "service unavailable",
+        "high demand",
+        "degraded",
+    )
+    return any(tok in msg for tok in tokens)
+
+
+def _extract_retry_seconds(exc: Exception, default_cooldown: float) -> float:
+    match = _RETRY_AFTER_RE.search(str(exc))
+    if match:
+        try:
+            secs = float(match.group(1))
+            if 5.0 <= secs <= 600.0:
+                return secs
+        except ValueError:
+            pass
+    return max(15.0, float(default_cooldown))
+
+
+def should_use_fallback(has_fallback: bool) -> bool:
+    if not has_fallback:
+        return False
+    return time.monotonic() < _primary_cooldown_until
+
+
+def mark_primary_exhausted(exc: Exception, cooldown_seconds: float = 60.0, *, fallback_model: str = "") -> float:
+    global _primary_cooldown_until, _active_provider_label
+    wait_s = _extract_retry_seconds(exc, cooldown_seconds)
+    _primary_cooldown_until = time.monotonic() + wait_s
+    _active_provider_label = "fallback"
+    logger.warning(
+        "Primary LLM exhausted/unavailable (%s). Switching to fallback %s for %.0fs.",
+        str(exc)[:180],
+        fallback_model or "backup",
+        wait_s,
+    )
+    return wait_s
+
+
+def mark_primary_recovered(primary_model: str = "") -> None:
+    global _primary_cooldown_until, _active_provider_label
+    if _active_provider_label == "fallback":
+        logger.info("Primary LLM (%s) is available again. Switching back from fallback.", primary_model or "primary")
+    _primary_cooldown_until = 0.0
+    _active_provider_label = "primary"
+
+
+def get_llm_circuit_state() -> dict[str, Any]:
+    remaining = max(0.0, _primary_cooldown_until - time.monotonic())
+    return {
+        "active": "fallback" if remaining > 0 else "primary",
+        "cooldown_remaining_seconds": round(remaining, 1),
+    }
+
+
+async def invoke_langchain_with_fallback(
+    *,
+    settings: Any,
+    messages: Any,
+    temperature: float = 0.3,
+    timeout: Optional[float] = None,
+) -> Any:
+    """Invoke a LangChain ChatOpenAI call on Primary (Gemini), failing over to Fallback (Nemotron)."""
+    has_fallback = bool(getattr(settings, "fallback_configured", False))
+    cooldown = float(getattr(settings, "fallback_cooldown_seconds", 60.0))
+    primary_timeout = float(timeout or min(35.0, float(settings.llm_timeout_seconds)))
+    fallback_timeout = max(40.0, float(timeout or settings.llm_timeout_seconds))
+
+    def _build_primary() -> ChatOpenAI:
+        return ChatOpenAI(
+            model=settings.nvidia_model,
+            api_key=settings.nvidia_api_key,
+            base_url=settings.nvidia_base_url,
+            temperature=temperature,
+            timeout=primary_timeout,
+            max_retries=0 if has_fallback else 1,
+        )
+
+    def _build_fallback() -> ChatOpenAI:
+        return ChatOpenAI(
+            model=settings.fallback_model,
+            api_key=settings.fallback_api_key,
+            base_url=settings.fallback_base_url,
+            temperature=temperature,
+            timeout=fallback_timeout,
+            max_retries=1,
+        )
+
+    if should_use_fallback(has_fallback):
+        return await asyncio.wait_for(_build_fallback().ainvoke(messages), timeout=fallback_timeout + 5.0)
+
+    try:
+        resp = await asyncio.wait_for(_build_primary().ainvoke(messages), timeout=primary_timeout + 5.0)
+        mark_primary_recovered(settings.nvidia_model)
+        return resp
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        if has_fallback and is_quota_or_unavailable_error(exc):
+            mark_primary_exhausted(exc, cooldown, fallback_model=settings.fallback_model)
+            return await asyncio.wait_for(_build_fallback().ainvoke(messages), timeout=fallback_timeout + 5.0)
+        raise
 
 
 def _extract_json_object(text: str) -> str:
@@ -60,7 +193,6 @@ def _extract_json_object(text: str) -> str:
     start = stripped.find("{")
     if start == -1:
         return stripped
-    # Balance braces to find matching closing brace
     depth = 0
     in_str = False
     escape = False
@@ -109,7 +241,6 @@ def _convert_content(content: Any, *, allow_images: bool) -> Any:
                 parts.append({"type": "text", "text": str(part.text)})
         if not parts:
             return ""
-        # Collapse single text block into plain string for maximum compatibility
         if len(parts) == 1 and parts[0].get("type") == "text":
             return parts[0]["text"]
         return parts
@@ -170,7 +301,7 @@ def _response_text(response: Any) -> str:
 
 
 class NvidiaNIMChatModel:
-    """Adapter around langchain_openai.ChatOpenAI conforming to browser-use BaseChatModel."""
+    """Fast browser-use BaseChatModel adapter with automatic Primary -> Fallback failover."""
 
     _verified_api_keys: bool = True
 
@@ -181,22 +312,42 @@ class NvidiaNIMChatModel:
         api_key: str,
         base_url: str,
         temperature: float = 0.2,
-        timeout: float = 90.0,
-        max_retries: int = 3,
+        timeout: float = 45.0,
+        max_retries: int = 2,
         use_vision: bool = False,
+        fallback_model: str = "",
+        fallback_api_key: str = "",
+        fallback_base_url: str = "https://integrate.api.nvidia.com/v1",
+        fallback_cooldown_seconds: float = 60.0,
     ) -> None:
         self.model = model
         self.base_url = base_url
         self.use_vision = use_vision
         self.max_retries = max_retries
         self.timeout = timeout
+        self.fallback_model = fallback_model.strip()
+        self.fallback_cooldown_seconds = float(fallback_cooldown_seconds)
+        self._has_fallback = bool(self.fallback_model and fallback_api_key.strip())
+
         self._client = ChatOpenAI(
             model=model,
             api_key=api_key,
             base_url=base_url,
             temperature=temperature,
             timeout=timeout,
-            max_retries=0,  # Managed explicitly below with rate-limit-aware backoff
+            max_retries=0,
+        )
+        self._fallback_client: Optional[ChatOpenAI] = (
+            ChatOpenAI(
+                model=self.fallback_model,
+                api_key=fallback_api_key.strip(),
+                base_url=fallback_base_url.strip(),
+                temperature=temperature,
+                timeout=max(timeout, 55.0),
+                max_retries=0,
+            )
+            if self._has_fallback
+            else None
         )
 
     @property
@@ -205,11 +356,11 @@ class NvidiaNIMChatModel:
 
     @property
     def name(self) -> str:
-        return self.model
+        return self.fallback_model if should_use_fallback(self._has_fallback) else self.model
 
     @property
     def model_name(self) -> str:
-        return self.model
+        return self.name
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
@@ -218,46 +369,115 @@ class NvidiaNIMChatModel:
         return core_schema.any_schema()
 
     def _is_rate_limit(self, exc: Exception) -> bool:
-        msg = str(exc).lower()
-        return "429" in msg or "rate limit" in msg or "too many requests" in msg or "ratelimit" in type(exc).__name__.lower()
+        return is_quota_or_unavailable_error(exc)
 
     def _is_retryable(self, exc: Exception) -> bool:
         if self._is_rate_limit(exc):
             return True
         msg = str(exc).lower()
-        return any(token in msg for token in ("timeout", "timed out", "502", "503", "504", "connection reset", "temporarily unavailable"))
+        return any(token in msg for token in ("timeout", "timed out", "connection reset"))
 
-    async def _invoke_with_retry(self, runnable: Any, lc_messages: List[LCBaseMessage]) -> Any:
+    async def _invoke_single(self, client: ChatOpenAI, model_label: str, lc_messages: List[LCBaseMessage], *, retries: int, timeout_s: float) -> Any:
         last_exc: Optional[Exception] = None
-        for attempt in range(self.max_retries + 1):
+        for attempt in range(retries + 1):
             try:
-                return await asyncio.wait_for(runnable.ainvoke(lc_messages), timeout=self.timeout + 10.0)
+                return await asyncio.wait_for(client.ainvoke(lc_messages), timeout=timeout_s + 8.0)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 last_exc = exc
-                if attempt >= self.max_retries or not self._is_retryable(exc):
+                if attempt >= retries or not self._is_retryable(exc):
                     break
-                delay = min(2.0 ** (attempt + 1), 20.0)
+                delay = min(1.5 * (attempt + 1), 6.0)
                 logger.warning(
-                    "NVIDIA NIM request failed (attempt %d/%d): %s. Retrying in %.1fs...",
+                    "LLM %s request failed (attempt %d/%d): %s. Retrying in %.1fs...",
+                    model_label,
                     attempt + 1,
-                    self.max_retries + 1,
-                    exc,
+                    retries + 1,
+                    str(exc)[:180],
                     delay,
                 )
                 await asyncio.sleep(delay)
+        assert last_exc is not None
+        raise last_exc
 
-        if last_exc and self._is_rate_limit(last_exc):
-            raise ModelRateLimitError(
-                message=f"Límite de peticiones (429) alcanzado en NVIDIA NIM ({self.model}): {last_exc}",
-                status_code=429,
+    async def _invoke_with_retry(self, lc_messages: List[LCBaseMessage], *, json_mode: bool = False) -> Any:
+        primary_runnable = self._client.bind(response_format={"type": "json_object"}) if json_mode else self._client
+        fallback_runnable = (
+            self._fallback_client.bind(response_format={"type": "json_object"})
+            if (json_mode and self._fallback_client is not None)
+            else self._fallback_client
+        )
+
+        # If Gemini is currently in cooldown, go straight to Nemotron backup (zero wasted latency)
+        if should_use_fallback(self._has_fallback) and fallback_runnable is not None:
+            try:
+                return await self._invoke_single(
+                    fallback_runnable,
+                    self.fallback_model,
+                    lc_messages,
+                    retries=1,
+                    timeout_s=max(self.timeout, 55.0),
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as fb_exc:
+                raise ModelProviderError(
+                    message=f"Error en respaldo ({self.fallback_model}): {fb_exc}",
+                    model=self.fallback_model,
+                ) from fb_exc
+
+        # Try Primary (Gemini) FIRST — fail over quickly on quota/429 without stalling
+        primary_retries = 0 if self._has_fallback else self.max_retries
+        try:
+            resp = await self._invoke_single(
+                primary_runnable,
+                self.model,
+                lc_messages,
+                retries=primary_retries,
+                timeout_s=self.timeout,
+            )
+            mark_primary_recovered(self.model)
+            return resp
+        except asyncio.CancelledError:
+            raise
+        except Exception as primary_exc:
+            if (
+                self._has_fallback
+                and fallback_runnable is not None
+                and (is_quota_or_unavailable_error(primary_exc) or "timeout" in str(primary_exc).lower() or "timed out" in str(primary_exc).lower())
+            ):
+                mark_primary_exhausted(
+                    primary_exc,
+                    self.fallback_cooldown_seconds,
+                    fallback_model=self.fallback_model,
+                )
+                try:
+                    return await self._invoke_single(
+                        fallback_runnable,
+                        self.fallback_model,
+                        lc_messages,
+                        retries=1,
+                        timeout_s=max(self.timeout, 55.0),
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as fb_exc:
+                    raise ModelProviderError(
+                        message=f"Error en principal ({self.model}) y respaldo ({self.fallback_model}): {fb_exc}",
+                        model=self.fallback_model,
+                    ) from fb_exc
+
+            if self._is_rate_limit(primary_exc):
+                raise ModelRateLimitError(
+                    message=f"Límite de peticiones (429) alcanzado en {self.model}: {primary_exc}",
+                    status_code=429,
+                    model=self.model,
+                ) from primary_exc
+            raise ModelProviderError(
+                message=f"Error al invocar {self.model}: {primary_exc}",
                 model=self.model,
-            ) from last_exc
-        raise ModelProviderError(
-            message=f"Error al invocar NVIDIA NIM ({self.model}): {last_exc}",
-            model=self.model,
-        ) from last_exc
+            ) from primary_exc
 
     async def ainvoke(
         self,
@@ -268,14 +488,13 @@ class NvidiaNIMChatModel:
         lc_messages = _convert_messages(messages, allow_images=self.use_vision)
 
         if output_format is None:
-            response = await self._invoke_with_retry(self._client, lc_messages)
+            response = await self._invoke_with_retry(lc_messages, json_mode=False)
             return ChatInvokeCompletion(
                 completion=_response_text(response),
                 usage=_extract_usage(response),
                 stop_reason="end_turn",
             )
 
-        # Build explicit JSON schema instruction so models without strict response_format succeed reliably
         schema = output_format.model_json_schema()
         schema_prompt = (
             "IMPORTANT: Respond ONLY with a single valid JSON object matching this JSON Schema. "
@@ -283,7 +502,6 @@ class NvidiaNIMChatModel:
             f"JSON Schema:\n{json.dumps(schema, ensure_ascii=False)}"
         )
 
-        # 1) Try prompt-guided JSON first with json_mode where supported, else plain text JSON extraction
         augmented = list(lc_messages)
         if augmented and isinstance(augmented[0], LCSystemMessage):
             augmented[0] = LCSystemMessage(content=f"{augmented[0].content}\n\n{schema_prompt}")
@@ -291,10 +509,7 @@ class NvidiaNIMChatModel:
             augmented.insert(0, LCSystemMessage(content=schema_prompt))
 
         try:
-            response = await self._invoke_with_retry(
-                self._client.bind(response_format={"type": "json_object"}),
-                augmented,
-            )
+            response = await self._invoke_with_retry(augmented, json_mode=True)
             raw_text = _response_text(response)
             json_str = _extract_json_object(raw_text)
             parsed = output_format.model_validate_json(json_str)
@@ -310,12 +525,11 @@ class NvidiaNIMChatModel:
         except Exception as json_mode_exc:
             logger.debug(
                 "JSON mode/parse fallback for %s (%s). Retrying plain completion...",
-                self.model,
+                self.name,
                 json_mode_exc,
             )
 
-        # 2) Fallback: plain text completion without response_format header
-        response = await self._invoke_with_retry(self._client, augmented)
+        response = await self._invoke_with_retry(augmented, json_mode=False)
         raw_text = _response_text(response)
         json_str = _extract_json_object(raw_text)
         try:
@@ -326,7 +540,7 @@ class NvidiaNIMChatModel:
                     f"La respuesta del modelo no cumplió el esquema esperado ({output_format.__name__}): "
                     f"{parse_exc}. Extracto: {raw_text[:400]}"
                 ),
-                model=self.model,
+                model=self.name,
             ) from parse_exc
 
         return ChatInvokeCompletion(
@@ -336,7 +550,6 @@ class NvidiaNIMChatModel:
         )
 
 
-# Static structural check note: NvidiaNIMChatModel satisfies browser_use.llm.base.BaseChatModel
 def assert_compatible() -> bool:
     instance = NvidiaNIMChatModel
     return hasattr(instance, "ainvoke") and hasattr(instance, "provider") and hasattr(instance, "model_name")

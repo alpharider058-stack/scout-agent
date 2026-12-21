@@ -22,7 +22,7 @@ from .google_mcp_service import (
     get_google_function_declarations,
 )
 from .image_service import generate_flux_image, refine_image_prompt
-from .llm_wrapper import NvidiaNIMChatModel
+from .llm_wrapper import NvidiaNIMChatModel, invoke_langchain_with_fallback
 from .mcp_service import MCPService, build_pydantic_model_from_schema
 from .models import AgentEvent, BrowserFrame, MCPToolInfo
 from .obsidian_service import ObsidianService
@@ -232,16 +232,8 @@ class AgentService:
         if len(t) <= 45 and greeting_re.match(t):
             return "fast"
 
-        # Smart LLM router (~0.4–1s) for everything else
+        # Smart LLM router (~0.4–1s) with automatic Gemini -> Nemotron fallback
         try:
-            router_llm = ChatOpenAI(
-                model=self.settings.nvidia_model,
-                api_key=self.settings.nvidia_api_key,
-                base_url=self.settings.nvidia_base_url,
-                temperature=0.0,
-                timeout=12.0,
-                max_retries=0,
-            )
             edit_line = (
                 "- image_edit: el usuario quiere modificar o cambiar la imagen generada anteriormente.\n"
                 if has_previous_image
@@ -257,7 +249,12 @@ class AgentService:
                 f"Petición: {t[:600]}\n"
                 "Responde SOLO con una palabra."
             )
-            resp = await asyncio.wait_for(router_llm.ainvoke(router_prompt), timeout=12.0)
+            resp = await invoke_langchain_with_fallback(
+                settings=self.settings,
+                messages=router_prompt,
+                temperature=0.0,
+                timeout=12.0,
+            )
             raw = (resp.content if isinstance(resp.content, str) else str(resp.content)).strip().lower()
             raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
             if has_previous_image and "image_edit" in raw:
@@ -560,15 +557,6 @@ class AgentService:
             )
             temp = 0.3
 
-        llm = ChatOpenAI(
-            model=self.settings.nvidia_model,
-            api_key=self.settings.nvidia_api_key,
-            base_url=self.settings.nvidia_base_url,
-            temperature=temp,
-            timeout=self.settings.llm_timeout_seconds,
-            max_retries=self.settings.llm_max_retries,
-        )
-
         messages: List[Any] = [SystemMessage(content=system_text)]
         for item in recent_history[-8:]:
             role = item.get("role")
@@ -581,10 +569,78 @@ class AgentService:
                 messages.append(AIMessage(content=content[:2500]))
         messages.append(HumanMessage(content=task))
 
-        resp = await asyncio.wait_for(llm.ainvoke(messages), timeout=self.settings.llm_timeout_seconds)
+        resp = await invoke_langchain_with_fallback(
+            settings=self.settings,
+            messages=messages,
+            temperature=temp,
+            timeout=self.settings.llm_timeout_seconds,
+        )
         text = resp.content if isinstance(resp.content, str) else str(resp.content)
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
         return text
+
+    def _build_browser_llm(self) -> NvidiaNIMChatModel:
+        """Build fast primary (Gemini) LLM with automatic NVIDIA Nemotron failover."""
+        return NvidiaNIMChatModel(
+            model=self.settings.nvidia_model,
+            api_key=self.settings.nvidia_api_key,
+            base_url=self.settings.nvidia_base_url,
+            temperature=self.settings.llm_temperature,
+            timeout=min(45.0, float(self.settings.llm_timeout_seconds)),
+            max_retries=self.settings.llm_max_retries,
+            use_vision=self.settings.use_vision,
+            fallback_model=self.settings.fallback_model,
+            fallback_api_key=self.settings.fallback_api_key,
+            fallback_base_url=self.settings.fallback_base_url,
+            fallback_cooldown_seconds=self.settings.fallback_cooldown_seconds,
+        )
+
+    def _build_fast_browser_profile(self, *, headless: Optional[bool] = None) -> BrowserProfile:
+        """High-speed, low-RAM Chromium profile tuned for fast browser-use execution."""
+        args = [
+            "--no-sandbox",
+            "--disable-setuid-sandbox",
+            "--disable-dev-shm-usage",
+            "--disable-gpu",
+            "--disable-extensions",
+            "--disable-background-networking",
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-ipc-flooding-protection",
+            "--disable-component-update",
+            "--disable-sync",
+            "--disable-default-apps",
+            "--disable-features=TranslateUI,OptimizationHints,MediaRouter",
+            "--js-flags=--max-old-space-size=384",
+            "--no-first-run",
+            "--mute-audio",
+        ]
+        # Skip loading heavy images when running DOM/text-only mode (2x-4x faster loads!)
+        if not self.settings.use_vision:
+            args.append("--blink-settings=imagesEnabled=false")
+
+        return BrowserProfile(
+            headless=self.settings.browser_headless if headless is None else headless,
+            window_size={
+                "width": self.settings.browser_viewport_width,
+                "height": self.settings.browser_viewport_height,
+            },
+            viewport={
+                "width": self.settings.browser_viewport_width,
+                "height": self.settings.browser_viewport_height,
+            },
+            chromium_sandbox=False,
+            keep_alive=False,
+            enable_default_extensions=False,
+            highlight_elements=False,
+            dom_highlight_elements=False,
+            interaction_highlight_duration=0.0,
+            minimum_wait_page_load_time=self.settings.browser_min_page_load_wait,
+            wait_for_network_idle_page_load_time=self.settings.browser_network_idle_wait,
+            wait_between_actions=self.settings.browser_wait_between_actions,
+            args=args,
+        )
 
     async def run_web_tool_task(
         self,
@@ -600,48 +656,9 @@ class AgentService:
         if not self.settings.nvidia_key_configured:
             return "NVIDIA_API_KEY no está configurada para navegar por la web."
 
-        profile = BrowserProfile(
-            headless=True,
-            window_size={
-                "width": self.settings.browser_viewport_width,
-                "height": self.settings.browser_viewport_height,
-            },
-            viewport={
-                "width": self.settings.browser_viewport_width,
-                "height": self.settings.browser_viewport_height,
-            },
-            chromium_sandbox=False,
-            keep_alive=False,
-            enable_default_extensions=False,
-            highlight_elements=False,
-            interaction_highlight_duration=0.0,
-            minimum_wait_page_load_time=self.settings.browser_min_page_load_wait,
-            wait_for_network_idle_page_load_time=self.settings.browser_network_idle_wait,
-            wait_between_actions=self.settings.browser_wait_between_actions,
-            args=[
-                "--no-sandbox",
-                "--disable-setuid-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-gpu",
-                "--disable-extensions",
-                "--disable-background-networking",
-                "--disable-component-update",
-                "--disable-sync",
-                "--disable-default-apps",
-                "--no-first-run",
-                "--mute-audio",
-            ],
-        )
+        profile = self._build_fast_browser_profile(headless=True)
         session = BrowserSession(browser_profile=profile)
-        llm = NvidiaNIMChatModel(
-            model=self.settings.nvidia_model,
-            api_key=self.settings.nvidia_api_key,
-            base_url=self.settings.nvidia_base_url,
-            temperature=self.settings.llm_temperature,
-            timeout=self.settings.llm_timeout_seconds,
-            max_retries=self.settings.llm_max_retries,
-            use_vision=self.settings.use_vision,
-        )
+        llm = self._build_browser_llm()
         mem_block = ""
         if memory_context:
             items = "\n".join(f"- {m.strip()}" for m in memory_context[:20] if m.strip())
@@ -669,6 +686,10 @@ class AgentService:
                 step_timeout=int(self.settings.agent_step_timeout_seconds),
                 max_actions_per_step=self.settings.agent_max_actions_per_step,
                 enable_planning=False,
+                flash_mode=True,
+                max_history_items=10,
+                max_clickable_elements_length=28000,
+                calculate_cost=False,
                 generate_gif=False,
                 use_judge=False,
             )
@@ -1238,50 +1259,11 @@ class AgentService:
 
             full_task = f"{task}\n\n{notes_ctx}" if notes_ctx else task
 
-            # 4) Initialize NVIDIA NIM LLM via langchain-openai adapter
-            llm = NvidiaNIMChatModel(
-                model=self.settings.nvidia_model,
-                api_key=self.settings.nvidia_api_key,
-                base_url=self.settings.nvidia_base_url,
-                temperature=self.settings.llm_temperature,
-                timeout=self.settings.llm_timeout_seconds,
-                max_retries=self.settings.llm_max_retries,
-                use_vision=self.settings.use_vision,
-            )
+            # 4) Initialize primary (Gemini) LLM with automatic Nemotron fallback
+            llm = self._build_browser_llm()
 
             # 5) Configure fast, isolated headless Chromium session for 24/7 Docker stability
-            profile = BrowserProfile(
-                headless=self.settings.browser_headless,
-                window_size={
-                    "width": self.settings.browser_viewport_width,
-                    "height": self.settings.browser_viewport_height,
-                },
-                viewport={
-                    "width": self.settings.browser_viewport_width,
-                    "height": self.settings.browser_viewport_height,
-                },
-                chromium_sandbox=False,
-                keep_alive=False,
-                enable_default_extensions=False,
-                highlight_elements=False,
-                interaction_highlight_duration=0.0,
-                minimum_wait_page_load_time=self.settings.browser_min_page_load_wait,
-                wait_for_network_idle_page_load_time=self.settings.browser_network_idle_wait,
-                wait_between_actions=self.settings.browser_wait_between_actions,
-                args=[
-                    "--no-sandbox",
-                    "--disable-setuid-sandbox",
-                    "--disable-dev-shm-usage",
-                    "--disable-gpu",
-                    "--disable-extensions",
-                    "--disable-background-networking",
-                    "--disable-component-update",
-                    "--disable-sync",
-                    "--disable-default-apps",
-                    "--no-first-run",
-                    "--mute-audio",
-                ],
-            )
+            profile = self._build_fast_browser_profile()
             browser_session = BrowserSession(browser_profile=profile)
             self._active_browser = browser_session
 
@@ -1381,6 +1363,9 @@ class AgentService:
                 max_actions_per_step=self.settings.agent_max_actions_per_step,
                 enable_planning=self.settings.agent_enable_planning,
                 flash_mode=self.settings.agent_flash_mode,
+                max_history_items=10,
+                max_clickable_elements_length=28000,
+                calculate_cost=False,
                 generate_gif=False,
                 use_judge=False,
             )
