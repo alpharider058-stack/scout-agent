@@ -365,70 +365,35 @@ function AuthenticatedWorkspace({
       {/* Image generation ambient top glow (Blue -> Green -> Amber -> Violet) */}
       <ImageGenerationBackdrop active={isGeneratingImage} />
 
-      {/* Floating header: Settings/Back (left) · Mini+Name (center) · Call (right) */}
-      <TopBar
-        character={character}
-        connected={socket.connected}
-        section={section}
-        hasConfigWarning={hasConfigWarning}
-        gazeTarget={section === 'chat' ? gazeTarget : null}
-        emotionOverride={emotion}
-        onOpenCustomizer={() => setCustomizerOpen(true)}
-        onToggleSection={() => setSection((prev) => (prev === 'chat' ? 'settings' : 'chat'))}
-        onStartCall={handleStartCall}
-      />
+      {/* Chat Layer — stays mounted permanently so returning from Settings NEVER jumps or remounts */}
+      <motion.div
+        animate={
+          section === 'chat'
+            ? { x: '0%', opacity: 1, scale: 1 }
+            : { x: '-20%', opacity: 0.42, scale: 0.985 }
+        }
+        transition={{ duration: 0.34, ease: [0.32, 0.72, 0, 1] }}
+        aria-hidden={section !== 'chat'}
+        className={`relative z-10 flex-1 min-h-0 flex flex-col ${
+          section !== 'chat' ? 'pointer-events-none' : ''
+        }`}
+      >
+        {/* Floating header (Chat only — mini never appears over Settings) */}
+        <TopBar
+          character={character}
+          connected={socket.connected}
+          section="chat"
+          hasConfigWarning={hasConfigWarning}
+          gazeTarget={section === 'chat' ? gazeTarget : null}
+          emotionOverride={emotion}
+          onOpenCustomizer={() => setCustomizerOpen(true)}
+          onToggleSection={() => setSection('settings')}
+          onStartCall={handleStartCall}
+        />
 
-      <main className="relative z-10 flex-1 min-h-0 flex flex-col">
-        <AnimatePresence mode="wait">
-          {section === 'settings' ? (
-            <motion.div
-              key="settings-view"
-              initial={{ opacity: 0.92, x: '100%' }}
-              animate={{ opacity: 1, x: '0%' }}
-              exit={{ opacity: 0.92, x: '100%' }}
-              transition={{ duration: 0.34, ease: [0.32, 0.72, 0, 1] }}
-              className="flex-1 min-h-0 flex flex-col"
-            >
-              <SettingsView
-                userEmail={user.email}
-                character={character}
-                status={systemStatus}
-                memoryCount={memories.length}
-                reloadingMcp={reloadingMcp}
-                soundsEnabled={sounds.soundsEnabled}
-                voiceProfileName={voiceProfile?.name ?? null}
-                pushSupported={push.pushSupported}
-                pushEnabled={push.pushEnabled}
-                pushBusy={push.pushBusy}
-                pushError={push.pushError}
-                googleEmail={googleAuth.googleAccount?.email ?? null}
-                googleConfigured={googleAuth.googleConfigured}
-                googleBusy={googleAuth.googleBusy}
-                googleError={googleAuth.googleError}
-                onConnectGoogle={googleAuth.connectGoogle}
-                onDisconnectGoogle={googleAuth.disconnectGoogle}
-                onToggleSounds={sounds.toggleSounds}
-                onTogglePush={push.togglePush}
-                onResetVoiceProfile={clearVoiceProfile}
-                onReloadMcp={handleReloadMcp}
-                onClearMemory={() => {
-                  clearMemories();
-                  clearHistory();
-                  clearVoiceProfile();
-                }}
-                onLogout={handleLogout}
-                onOpenCustomizer={() => setCustomizerOpen(true)}
-              />
-            </motion.div>
-          ) : !hasConversation ? (
-            <motion.div
-              key="hero"
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95, y: -16 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-              className="flex-1 min-h-0 flex flex-col items-center justify-center px-6 pt-16 pb-6 select-none"
-            >
+        <main className="relative z-10 flex-1 min-h-0 flex flex-col">
+          {!hasConversation ? (
+            <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-6 pt-16 pb-6 select-none">
               <AgentAvatar
                 config={character}
                 size="hero"
@@ -461,52 +426,77 @@ function AuthenticatedWorkspace({
               >
                 {greeting.subtitle}
               </motion.button>
-            </motion.div>
+            </div>
           ) : (
-            <motion.div
-              key="conversation"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 340, damping: 32 }}
-              className="flex-1 min-h-0 flex flex-col"
-            >
-              <ConversationView
-                events={combinedEvents}
-                status={socket.status}
-                character={character}
-                onCustomizeCharacter={() => setCustomizerOpen(true)}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </main>
-
-      <AnimatePresence initial={false}>
-        {section === 'chat' && (
-          <motion.div
-            key="composer"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-          >
-            <CommandBar
-              value={taskInput}
-              onChange={setTaskInput}
-              attachments={attachments}
-              onAddAttachments={(items) => setAttachments((prev) => [...prev, ...items])}
-              onRemoveAttachment={(id) =>
-                setAttachments((prev) => prev.filter((item) => item.id !== id))
-              }
-              onAttachmentError={setCommandError}
+            <ConversationView
+              events={combinedEvents}
               status={socket.status}
-              placeholder={`Escribe a ${displayName}…`}
-              keyboardOpen={viewport.keyboardOpen}
-              onRun={handleRun}
-              onStop={handleStop}
-              onGazeChange={setGazeTarget}
-              error={commandError}
+              character={character}
+              onCustomizeCharacter={() => setCustomizerOpen(true)}
+            />
+          )}
+        </main>
+
+        <CommandBar
+          value={taskInput}
+          onChange={setTaskInput}
+          attachments={attachments}
+          onAddAttachments={(items) => setAttachments((prev) => [...prev, ...items])}
+          onRemoveAttachment={(id) =>
+            setAttachments((prev) => prev.filter((item) => item.id !== id))
+          }
+          onAttachmentError={setCommandError}
+          status={socket.status}
+          placeholder={`Escribe a ${displayName}…`}
+          keyboardOpen={viewport.keyboardOpen}
+          onRun={handleRun}
+          onStop={handleStop}
+          onGazeChange={setGazeTarget}
+          error={commandError}
+        />
+      </motion.div>
+
+      {/* Settings Overlay — slides smoothly over the live Chat (native iOS push/pop) */}
+      <AnimatePresence>
+        {section === 'settings' && (
+          <motion.div
+            key="settings-overlay"
+            initial={{ x: '100%' }}
+            animate={{ x: '0%' }}
+            exit={{ x: '100%' }}
+            transition={{ duration: 0.34, ease: [0.32, 0.72, 0, 1] }}
+            className="absolute inset-0 z-30 bg-[#09090B] flex flex-col"
+          >
+            <SettingsView
+              userEmail={user.email}
+              character={character}
+              status={systemStatus}
+              memoryCount={memories.length}
+              reloadingMcp={reloadingMcp}
+              soundsEnabled={sounds.soundsEnabled}
+              voiceProfileName={voiceProfile?.name ?? null}
+              pushSupported={push.pushSupported}
+              pushEnabled={push.pushEnabled}
+              pushBusy={push.pushBusy}
+              pushError={push.pushError}
+              googleEmail={googleAuth.googleAccount?.email ?? null}
+              googleConfigured={googleAuth.googleConfigured}
+              googleBusy={googleAuth.googleBusy}
+              googleError={googleAuth.googleError}
+              onConnectGoogle={googleAuth.connectGoogle}
+              onDisconnectGoogle={googleAuth.disconnectGoogle}
+              onToggleSounds={sounds.toggleSounds}
+              onTogglePush={push.togglePush}
+              onResetVoiceProfile={clearVoiceProfile}
+              onReloadMcp={handleReloadMcp}
+              onClearMemory={() => {
+                clearMemories();
+                clearHistory();
+                clearVoiceProfile();
+              }}
+              onLogout={handleLogout}
+              onOpenCustomizer={() => setCustomizerOpen(true)}
+              onBack={() => setSection('chat')}
             />
           </motion.div>
         )}

@@ -310,11 +310,14 @@ export function ConversationView({
   character,
 }: ConversationViewProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
+  const didInitialScrollRef = useRef(false);
   const turns = useMemo(() => buildTurns(events), [events]);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const behavior: ScrollBehavior = didInitialScrollRef.current ? 'smooth' : 'auto';
+    didInitialScrollRef.current = true;
+    bottomRef.current?.scrollIntoView({ behavior, block: 'end' });
   }, [turns.length, status, events.length]);
 
   const handleDownload = (src: string) => {

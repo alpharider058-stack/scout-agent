@@ -49,6 +49,7 @@ interface SettingsViewProps {
   onClearMemory: () => void;
   onLogout: () => void;
   onOpenCustomizer: () => void;
+  onBack: () => void;
 }
 
 const IOS_PUSH_EASE = [0.32, 0.72, 0, 1] as const;
@@ -138,6 +139,7 @@ export function SettingsView({
   onClearMemory,
   onLogout,
   onOpenCustomizer,
+  onBack,
 }: SettingsViewProps) {
   const displayName = character.name.trim() || 'Scout';
   const userInitial = (userEmail.trim().charAt(0) || 'A').toUpperCase();
@@ -167,7 +169,7 @@ export function SettingsView({
 
   return (
     <div className="relative flex-1 min-h-0 overflow-hidden">
-      {/* Root Settings Screen (subtle parallax shift when a sub-page pushes in) */}
+      {/* Root Settings Screen (own native header — zero mini companion floating above Settings) */}
       <motion.div
         animate={
           subPage === 'root'
@@ -175,9 +177,24 @@ export function SettingsView({
             : { x: '-22%', opacity: 0.42, scale: 0.985 }
         }
         transition={{ duration: 0.34, ease: IOS_PUSH_EASE }}
-        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 96px)' }}
-        className="absolute inset-0 overflow-y-auto apple-scroll chat-scroll-mask px-4 sm:px-6 pb-8"
+        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+        className="absolute inset-0 overflow-y-auto apple-scroll px-4 sm:px-6 pb-8"
       >
+        <div className="mx-auto w-full max-w-[540px]">
+          <div className="relative flex items-center justify-center h-11 mb-4">
+            <JellyButton
+              onClick={onBack}
+              ariaLabel="Volver al chat"
+              intensity="subtle"
+              className="apple-focus !absolute left-0 w-10 h-10 rounded-full glass-circle-btn flex items-center justify-center text-white"
+            >
+              <ArrowLeft className="w-[18px] h-[18px] stroke-[1.9]" />
+            </JellyButton>
+            <h1 className="text-[17px] font-semibold tracking-[-0.015em] text-white">
+              Configuración
+            </h1>
+          </div>
+        </div>
         <div className="mx-auto w-full max-w-[540px] space-y-3.5">
           {/* Profile / Companion Hero Card */}
           <motion.button
